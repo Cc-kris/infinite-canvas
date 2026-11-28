@@ -61513,6 +61513,13 @@ function storeError(error2, fallback) {
   return new SkillStoreError(fallback, 500);
 }
 
+// ../canvas-agent/src/server/runtime-switch.ts
+function shouldActivateBridgeConversation(next, previous, status) {
+  if (next !== "claude" && next !== "galley") return false;
+  if (next !== previous) return true;
+  return status === "preparing" || status === "idle" || status === "failed";
+}
+
 // ../canvas-agent/src/server/http.ts
 function startHttpServer() {
   const config2 = loadConfig(true);
@@ -62036,11 +62043,13 @@ function startHttpServer() {
     config2.runtime = runtime || void 0;
     saveConfig(config2);
     const next = config2.runtime || "";
+    const sourceClientId = String(req.body?.clientId || "") || void 0;
     if (next !== previous && bridgeRuntime(next)) {
       resetClaudeSession();
       resetGalleySession();
-      session.beginConversation();
-      setActiveThread(next, { runtimeSwitched: true }, true);
+    }
+    if (shouldActivateBridgeConversation(next, previous, session.conversationStateSnapshot.status)) {
+      setActiveThread(next, { runtimeSwitched: next !== previous, sourceClientId }, false);
     }
     if (next !== previous) emit("agent_bootstrap", { type: "runtime.changed", runtime: next, previous });
     res.json({ ok: true, runtime: next });

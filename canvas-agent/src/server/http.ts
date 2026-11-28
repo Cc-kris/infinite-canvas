@@ -17,6 +17,7 @@ import { logger } from "../utils/logger.js";
 import { errorMessage } from "../utils/value.js";
 import { checkVersions } from "../version-check.js";
 import { SkillStore, SkillStoreError } from "../skills/store.js";
+import { shouldActivateBridgeConversation } from "./runtime-switch.js";
 
 /** 启动仅监听本机的 Canvas Agent HTTP 服务。 */
 export function startHttpServer() {
@@ -582,11 +583,16 @@ export function startHttpServer() {
         const next = config.runtime || "";
         // 0.25.7: 换运行时就把画布侧会话切到新运行时，
         // 否则网页端仍拿着上一套 Codex 线程，连接面板会继续等 Codex 的 MCP 初始化。
+        // 0.29.1: Claude/Galley 是直连 CLI 的 bridge 运行时，没有 Codex 的 MCP 预热流程。
+        // 旧代码在这里调用 beginConversation()，状态会永远停在 preparing，
+        // 网页端一直显示"正在初始化"并禁用发送按钮。bridge 必须直接激活成 ready。
+        const sourceClientId = String(req.body?.clientId || "") || undefined;
         if (next !== previous && bridgeRuntime(next)) {
             resetClaudeSession();
             resetGalleySession();
-            session.beginConversation();
-            setActiveThread(next, { runtimeSwitched: true }, true);
+        }
+        if (shouldActivateBridgeConversation(next, previous, session.conversationStateSnapshot.status)) {
+            setActiveThread(next, { runtimeSwitched: next !== previous, sourceClientId }, false);
         }
         if (next !== previous) emit("agent_bootstrap", { type: "runtime.changed", runtime: next, previous });
         res.json({ ok: true, runtime: next });
