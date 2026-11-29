@@ -1,5 +1,12 @@
 # CHANGELOG
 
+## v0.28.4 - 2026-11-29
+
++ [修复] 连上 Galley / Claude 后连接面板一直停在「初始化」、提问没人接：换运行时分支持只重置了状态，没把新运行时的会话 id 激活，网页端拿到的仍是上一个运行时的 `threadId`。现在切到 bridge 运行时显式 `session.activateConversation(next)`；切回 Codex 按需求不恢复旧对话，清空并准备一条全新草稿线程（`emptyThread` + `draftThread`）。
++ [修复] 思考强度只剩一个「中」：Galley 的模型列表里 `supportedReasoningEfforts` 恒为 `[]`，Claude 又硬编码 `low/medium/high`。现在 Galley 按 GA 会话层真实档位返回 `minimal/low/medium/high/xhigh`（`GALLEY_EFFORT_LEVELS`，不含 GA 不认识的 `max`），Claude 用非法值探针让 CLI 自己吐出合法枚举（`low/medium/high/xhigh/max`，失败退回兜底，缓存 10 分钟）。
++ [修复] 选了思考强度后端没反应：`effort` 之前没有从 HTTP 透传到任何运行时。现在 `/agent/turn` 取值后交 `runClaudeTurn`（拼 `--effort`，只发 CLI 认的档位）与 `runGalleyTurn`（下发 `/session.reasoning_effort=<level>`，同档位只在变化时发一次）。实测 runner 回 `✅ session.reasoning_effort = 'high'`、退出原因 `SLASH_COMMAND_COMPLETED`，档位确实写进后端且不产生模型轮次。
++ [新增] `canvas-agent/src/agent/efforts.ts` + 单元测试：档位顺序/收窄/默认值统一在这里，含「Galley 档位集合不含 max」断言。`npm test` 140 条全绿，`tsc` 构建通过。
+
 ## v0.28.3 - 2026-10-29
 
 + [修复] mac 上「渠道配置与生图记录重启后全没了」：数据没被删，是界面 origin 漂了。旧版在 `127.0.0.1:23211` 被占时静默把界面挪到 23212，而渠道在 `localStorage`、画布/记录/资产在 `IndexedDB`，都按 origin 隔离，新 origin 下自然是空库。现在渲染端口钉死 23211，被占则弹窗说明并给出「重试 / 打开数据目录 / 退出」，不再换号；`resolveRendererUrl()` 只解析一次，Dock 重开窗口复用同一地址。
