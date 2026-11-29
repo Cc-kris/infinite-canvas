@@ -1,3 +1,4 @@
+import { agentRuntimeLabel } from "@/lib/agent/agent-runtime-mode";
 import { isSiteTool, SITE_TOOL_LABELS } from "@/lib/agent/agent-site-tools";
 import i18n from "@/i18n";
 import { summarizeCanvasAgentOps, type CanvasAgentOp } from "@/lib/canvas/canvas-agent-ops";
@@ -67,7 +68,7 @@ export function agentAttachmentToChatAttachment(item: AgentMessageAttachment, en
 
 export function formatAgentEvent(event: AgentEventPayload): Omit<AgentChatItem, "id"> | null {
     const item = event.item;
-    if (event.type === "item.completed" && item?.type === "agent_message") return { role: "assistant", title: "Codex", text: stringText(item.text) };
+    if (event.type === "item.completed" && item?.type === "agent_message") return { role: "assistant", title: agentRuntimeLabel(), text: stringText(item.text) };
     return null;
 }
 
@@ -292,7 +293,7 @@ function turnSummary(event: AgentEventPayload) {
 export function agentErrorView(value: unknown) {
     const text = normalizeText(value);
     if (/selected model is at capacity/i.test(text)) return { title: tr("modelBusy"), text: tr("modelBusyDescription") };
-    return { title: tr("taskFailed"), text: text || tr("taskFailedDescription") };
+    return { title: tr("taskFailed"), text: text || tr("taskFailedDescription", { agent: agentRuntimeLabel() }) };
 }
 
 export function eventUsage(event: AgentEventPayload): AgentTokenUsage {
@@ -427,8 +428,8 @@ export function workingActivity(item?: AgentChatItem) {
     const key = `${item?.id || "waiting"}-${status}-${item?.text || ""}-${output.length}`;
     if (item?.role !== "tool") return { key, text: tr("thinking") };
     if (["inProgress", "in_progress", "running", "pending"].includes(status)) return { key, text: tr("operationRunning", { operation: item.title || tr("toolOperation") }) };
-    if (item.title === toolName("canvas_get_state")) return { key, text: tr("organizingCanvas") };
-    return { key, text: tr("operationCompleted", { operation: item.title || tr("toolOperation") }) };
+    if (item.title === toolName("canvas_get_state")) return { key, text: tr("organizingCanvas", { agent: agentRuntimeLabel() }) };
+    return { key, text: tr("operationCompleted", { operation: item.title || tr("toolOperation"), agent: agentRuntimeLabel() }) };
 }
 
 export function currentPlanMessage(messages: AgentChatItem[]) {

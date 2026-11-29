@@ -6,6 +6,7 @@
 + [修复] 思考强度只剩一个「中」：Galley 的模型列表里 `supportedReasoningEfforts` 恒为 `[]`，Claude 又硬编码 `low/medium/high`。现在 Galley 按 GA 会话层真实档位返回 `minimal/low/medium/high/xhigh`（`GALLEY_EFFORT_LEVELS`，不含 GA 不认识的 `max`），Claude 用非法值探针让 CLI 自己吐出合法枚举（`low/medium/high/xhigh/max`，失败退回兜底，缓存 10 分钟）。
 + [修复] 选了思考强度后端没反应：`effort` 之前没有从 HTTP 透传到任何运行时。现在 `/agent/turn` 取值后交 `runClaudeTurn`（拼 `--effort`，只发 CLI 认的档位）与 `runGalleyTurn`（下发 `/session.reasoning_effort=<level>`，同档位只在变化时发一次）。实测 runner 回 `✅ session.reasoning_effort = 'high'`、退出原因 `SLASH_COMMAND_COMPLETED`，档位确实写进后端且不产生模型轮次。
 + [新增] `canvas-agent/src/agent/efforts.ts` + 单元测试：档位顺序/收窄/默认值统一在这里，含「Galley 档位集合不含 max」断言。`npm test` 140 条全绿，`tsc` 构建通过。
++ [修复] 切到 Galley 后界面仍显示「Codex 已连接」：顶栏徽标、面板活动文案、等权限、全权限说明、找不到 Agent、生成图片失败、Skill 说明、助手气泡标题全部把 Codex 写死在 i18n 里，且徽标只在打开过面板时才解析运行时。现在 `canvas.agent*`/`agent.runtime.*` 改成 `{{agent}}` 插值，`agent-runtime-mode.ts` 增加可订阅的运行时状态（`lastResolved` 跨重置保留，避免重连闪一下 Codex），新增 `use-agent-runtime-mode.ts`（`useAgentRuntimeMode/useAgentRuntimeLabel/useAgentRuntimeSync`）；顶栏连上即解析一次运行时，切换后界面立刻重绘。web `tsc --noEmit` + `vite build` 通过。
 
 ## v0.28.3 - 2026-10-29
 

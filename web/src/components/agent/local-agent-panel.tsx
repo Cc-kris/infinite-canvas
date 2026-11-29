@@ -113,11 +113,11 @@ function conversationBootstrapView(conversation: AgentConversationState) {
     const bootstrapStatus: AgentBootstrapStatus | null = conversation.status === "idle" || conversation.status === "preparing"
         ? services.length
             ? { key: "mcp:starting", text: rt("mcpServicesStarting"), detail: pending ? rt("toolServicesPending", { count: pending }) : rt("checkingToolServices"), status: "running" }
-            : { key: "codex:preparing", text: rt("conversationInitializing"), detail: rt("conversationCreating"), status: "running" }
+            : { key: "codex:preparing", text: rt("conversationInitializing", { agent: agentRuntimeLabel() }), detail: rt("conversationCreating"), status: "running" }
         : conversation.status === "warning"
             ? { key: "mcp:warning", text: rt("someMcpFailed"), detail: rt("remainingToolsReady"), status: "error" }
             : conversation.status === "failed"
-                ? { key: "codex:prepare_failed", text: rt("conversationInitFailed"), detail: conversation.error || rt("conversationCreateFailed"), status: "error" }
+                ? { key: "codex:prepare_failed", text: rt("conversationInitFailed", { agent: agentRuntimeLabel() }), detail: conversation.error || rt("conversationCreateFailed", { agent: agentRuntimeLabel() }), status: "error" }
                 : conversation.status === "ready"
                     ? services.length
                         ? { key: "mcp:ready", text: rt("mcpServicesReady", { count: services.length }), detail: rt("toolsReady"), status: "ready" }
@@ -423,7 +423,7 @@ export function LocalAgentPanel({ embedded, headless, autoConnect }: { embedded?
             connectedRef.current = true;
             setAgentState({
                 connected: true,
-                activity: pendingApprovals.length ? rt("awaitingApproval") : busy ? rt("codexRunning") : rt("connected"),
+                activity: pendingApprovals.length ? rt("awaitingApproval") : busy ? rt("codexRunning", { agent: agentRuntimeLabel() }) : rt("connected"),
                 waiting: busy,
                 sending: false,
                 connectError: "",
@@ -448,7 +448,7 @@ export function LocalAgentPanel({ embedded, headless, autoConnect }: { embedded?
                 .catch((error) => {
                     const state = agentErrorState(error);
                     if (state) applyConversationState(state);
-                    addEventLog(rt("conversationInitFailed"), error);
+                    addEventLog(rt("conversationInitFailed", { agent: agentRuntimeLabel() }), error);
                 });
         });
         source.addEventListener("codex_state", (event) => {
@@ -464,7 +464,7 @@ export function LocalAgentPanel({ embedded, headless, autoConnect }: { embedded?
                 const activeTurnId = busy ? turnId : "";
                 const messages = activeTurnId ? bindPendingTurnMessages(current.messages, current.activeThreadId, activeTurnId) : current.messages;
                 setAgentState({
-                    activity: busy ? rt("codexRunning") : current.activity === rt("processingFailed") ? rt("processingFailed") : rt("completed"),
+                    activity: busy ? rt("codexRunning", { agent: agentRuntimeLabel() }) : current.activity === rt("processingFailed") ? rt("processingFailed") : rt("completed"),
                     waiting: busy,
                     sending: false,
                     activeTurnId,
@@ -509,11 +509,11 @@ export function LocalAgentPanel({ embedded, headless, autoConnect }: { embedded?
             const data = parseEventData<AgentBootstrapEvent>(event);
             if (!data?.type) return;
             if (data.type === "codex.preparing") {
-                addEventLog(rt("conversationInitializing"), rt("conversationCreating"), data);
+                addEventLog(rt("conversationInitializing", { agent: agentRuntimeLabel() }), rt("conversationCreating"), data);
                 return;
             }
             if (data.type === "codex.prepare_failed") {
-                addEventLog(rt("conversationInitFailed"), data.error, data);
+                addEventLog(rt("conversationInitFailed", { agent: agentRuntimeLabel() }), data.error, data);
                 return;
             }
             if (data.type === "runtime.changed") {
@@ -523,7 +523,7 @@ export function LocalAgentPanel({ embedded, headless, autoConnect }: { embedded?
                 return;
             }
             if (data.type === "mcp.complete") {
-                addEventLog(rt("mcpStatusComplete"), rt("mcpListRead"), data);
+                addEventLog(rt("mcpStatusComplete"), rt("mcpListRead", { agent: agentRuntimeLabel() }), data);
                 return;
             }
             if (!data.name || !data.status) return;
@@ -794,7 +794,7 @@ export function LocalAgentPanel({ embedded, headless, autoConnect }: { embedded?
             const restoreDraft = state.prompt || state.attachments.length || state.canvasReferences.length ? {} : { prompt, attachments: files, canvasReferences };
             if (ownsCurrentThread) {
                 setAgentState({
-                    activity: rt(stale ? "conversationSynced" : busy ? "codexRunning" : "sendFailed"),
+                    activity: rt(stale ? "conversationSynced" : busy ? "codexRunning" : "sendFailed", { agent: agentRuntimeLabel() }),
                     sending: false,
                     messages: removeFailedPending(state.messages),
                     ...restoreDraft,
@@ -940,7 +940,7 @@ export function LocalAgentPanel({ embedded, headless, autoConnect }: { embedded?
         try {
             await postCodexApproval(endpoint, token, approval.requestId, decision);
             const latest = useAgentStore.getState();
-            if (latest.pendingApprovals.some((item) => item.requestId === approval.requestId)) setAgentState({ activity: rt("waitingCodexApproval") });
+            if (latest.pendingApprovals.some((item) => item.requestId === approval.requestId)) setAgentState({ activity: rt("waitingCodexApproval", { agent: agentRuntimeLabel() }) });
         } catch (error) {
             const latest = useAgentStore.getState();
             const expired = error instanceof Error && error.message.includes("审批请求已失效");
@@ -963,7 +963,7 @@ export function LocalAgentPanel({ embedded, headless, autoConnect }: { embedded?
         if (nextMode !== "full") return apply();
         modal.confirm({
             title: rt("enableFullAccess"),
-            content: rt("fullAccessDescription"),
+            content: rt("fullAccessDescription", { agent: agentRuntimeLabel() }),
             okText: rt("enableFullAccessAction"),
             okType: "danger",
             cancelText: t("common.cancel"),
@@ -990,7 +990,7 @@ export function LocalAgentPanel({ embedded, headless, autoConnect }: { embedded?
             return;
         }
         if (!nextToken) {
-            const text = rt("agentNotFound");
+            const text = rt("agentNotFound", { agent: agentRuntimeLabel() });
             if (!silent) {
                 setAgentState({ connectError: text });
                 if (!headless) message.warning(text);
@@ -1617,7 +1617,7 @@ function scopeEventChatItem(event: AgentEventPayload, item: AgentChatItem, itemI
 
 function approvalActivity(pendingApprovals: AgentPendingApproval[], waiting: boolean, fallback: string) {
     if (pendingApprovals.length) return rt("awaitingApproval");
-    return waiting ? rt("codexRunning") : fallback;
+    return waiting ? rt("codexRunning", { agent: agentRuntimeLabel() }) : fallback;
 }
 
 async function attachmentNodeOps(endpoint: string, token: string, clientId: string, value: unknown): Promise<CanvasAgentOp[]> {
@@ -1673,7 +1673,7 @@ async function importGeneratedImages(endpoint: string, token: string, item: Agen
             const response = source.startsWith("data:image/")
                 ? await fetch(source)
                 : await fetch(`${endpoint}/agent/local-image?token=${encodeURIComponent(token)}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ path: source }) });
-            if (!response.ok) throw new Error(rt("generatedImageReadFailed"));
+            if (!response.ok) throw new Error(rt("generatedImageReadFailed", { agent: agentRuntimeLabel() }));
             const blob = await response.blob();
             const upload = await uploadImage(blob);
             const dataUrl = await readDataUrl(blob);
