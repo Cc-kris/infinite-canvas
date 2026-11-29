@@ -3,6 +3,7 @@ import { spawn, type ChildProcess } from "node:child_process";
 import { AGENT_PROMPT } from "../config.js";
 import { createAgentLogWriter } from "../utils/agent-runtime.js";
 import { errorMessage } from "../utils/value.js";
+import { isClaudeEffortLevel } from "./efforts.js";
 import { resolveCommand } from "./runtimes.js";
 import type { AgentEmit } from "./types.js";
 
@@ -36,25 +37,29 @@ export type ClaudeTurnOptions = {
     prompt: string;
     emit: AgentEmit;
     model?: string;
+    /** 画布侧选的思考强度；只下发 CLI 自己认可的档位，非法值直接忽略（CLI 会静默退回默认）。 */
+    effort?: string;
 };
 
 /** 使用 Claude CLI 执行一轮对话，并把 stream-json 归一化成前端认识的 Agent 事件。 */
-export function runClaudeTurn({ prompt, emit, model }: ClaudeTurnOptions) {
+export function runClaudeTurn({ prompt, emit, model, effort }: ClaudeTurnOptions) {
     const fullPrompt = withAgentPrompt(prompt);
     if (!fullPrompt) return;
     const threadId = CLAUDE_THREAD_ID;
     const turnId = `claude-${Date.now()}`;
     emit("agent_event", { agent: "claude", threadId, turnId, type: "turn.started" });
-    const args = buildArgs(fullPrompt, model);
+    const args = buildArgs(fullPrompt, model, effort);
     startChild(args, { emit, threadId, turnId }, 0);
 }
 
-/** 组装 Claude CLI 参数：带模型、续接会话与画布 MCP 工具白名单。 */
-function buildArgs(prompt: string, model?: string) {
+/** 组装 Claude CLI 参数：带模型、思考强度、续接会话与画布 MCP 工具白名单。 */
+function buildArgs(prompt: string, model?: string, effort?: string) {
     // --allowedTools 是可变参数选项，会把它后面的位置参数当成工具名吞掉；
     // prompt 必须排在它之前，否则 CLI 报 "Input must be provided"（退出码 1）。
     const args = ["-p", "--output-format", "stream-json", "--verbose", "--include-partial-messages"];
     if (model && model !== "default") args.push("--model", model);
+    // 0.28.4: 思考强度必须跟随画布侧选中的模型档位，否则用户选 high 也只会跑默认档。
+    if (isClaudeEffortLevel(effort)) args.push("--effort", effort);
     if (currentSessionId) args.push("--resume", currentSessionId);
     args.push(prompt, "--allowedTools", "mcp__infinite-canvas__*");
     return args;

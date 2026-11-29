@@ -5,6 +5,7 @@ import express, { type NextFunction, type Request, type Response } from "express
 
 import { CLAUDE_THREAD_ID, claudeSessionId, interruptClaudeTurn, resetClaudeSession, runClaudeTurn } from "../agent/claude.js";
 import { interruptGalleyTurn, listGalleyModels, resetGalleySession, runGalleyTurn } from "../agent/galley.js";
+import { GALLEY_EFFORT_LEVELS, defaultEffort, effortOptions, listClaudeEffortLevels } from "../agent/efforts.js";
 import { listClaudeMcpServers } from "../agent/runtime-mcp.js";
 import { detectRuntimes, isAgentRuntimeId, applyRuntimeDir, writeAgentPath } from "../agent/runtimes.js";
 import { archiveCodexThread, CodexSkillLookupError, configureCodexSkill, generateCodexSkillDraft, interruptCodexTurn, isRecoverableThreadError, listCodexModels, listCodexSkills, listCodexThreads, readCodexThread, resolveCodexApproval, resolveCodexSkill, resumeCodexThread, runCodexTurn, startCodexThread, summarizeCodexThread } from "../agent/codex.js";
@@ -63,7 +64,7 @@ export function startHttpServer() {
     let draftThreadStart: ReturnType<typeof startCodexThread> | null = null;
     let skillDraftRunning = false;
     /** 0.25.3: 非 Codex 运行时直接驱动 CLI，会话状态由这里维护，不再启动 codex app-server。 */
-    const startBridgeTurn = (runtime: "claude" | "galley", prompt: string, model: string | undefined, clientId: string, attachments: AgentAttachment[] = []) => {
+    const startBridgeTurn = (runtime: "claude" | "galley", prompt: string, model: string | undefined, clientId: string, attachments: AgentAttachment[] = [], effort?: string) => {
         const threadId = runtime;
         // 0.25.7: 与 Codex 对齐，图片附件也要把附件清单交给 Agent，否则选了图等于没选。
         const turnPrompt = withAttachmentContext(prompt, attachments.flatMap((item) => (item.id ? [{ id: String(item.id), name: String(item.name || "image") }] : [])));
@@ -75,8 +76,9 @@ export function startHttpServer() {
             const value = payload && typeof payload === "object" && !Array.isArray(payload) ? payload as Record<string, unknown> : {};
             if (type === "agent_done" || (type === "agent_event" && value.type === "turn.completed")) session.finishConversationRun(threadId);
         };
-        if (runtime === "claude") runClaudeTurn({ prompt: turnPrompt, emit: bridgeEmit, model });
-        else void runGalleyTurn({ prompt: turnPrompt, emit: bridgeEmit, model, callTool: (name, input) => session.callTool(name, input) });
+        // 0.28.4: 思考强度必须跟着画布侧的选择走，否则用户选了什么后端都用默认档。
+        if (runtime === "claude") runClaudeTurn({ prompt: turnPrompt, emit: bridgeEmit, model, effort });
+        else void runGalleyTurn({ prompt: turnPrompt, emit: bridgeEmit, model, effort, callTool: (name, input) => session.callTool(name, input) });
         return threadId;
     };
     const prepareDraftThread = (clientId: string, permission: AgentPermissionMode) => {
@@ -233,10 +235,12 @@ export function startHttpServer() {
                 return res.json({ ok: true, runtime, ...(await listGalleyModels()) });
             } catch (error) {
                 logger.warn("Failed to list Galley models", { error });
-                return res.json({ ok: true, runtime, data: [{ id: "default", model: "default", displayName: "跟随 Galley 当前模型", defaultReasoningEffort: "medium", supportedReasoningEfforts: [], isDefault: true }], error: errorMessage(error) });
+                return res.json({ ok: true, runtime, data: [{ id: "default", model: "default", displayName: "跟随 Galley 当前模型", defaultReasoningEffort: defaultEffort(GALLEY_EFFORT_LEVELS), supportedReasoningEfforts: effortOptions(GALLEY_EFFORT_LEVELS), isDefault: true }], error: errorMessage(error) });
             }
         }
-        res.json({ ok: true, runtime, data: runtime === "claude" ? CLAUDE_MODELS : [] });
+        // 0.28.4: Claude 的档位由 CLI 探针拉取，不再硬编码 low/medium/high。
+        if (runtime === "claude") return res.json({ ok: true, runtime, data: await claudeModels() });
+        res.json({ ok: true, runtime, data: [] });
     }));
 
     /** 0.25.3: 技能列表按运行时返回；Claude / Galley 暂不支持在画布侧管理。 */
@@ -418,7 +422,7 @@ export function startHttpServer() {
         if (runtime === "claude" || runtime === "galley") {
             const messageId = String(req.body?.messageId || Date.now());
             await messageMetadataStore.recordPending(messageId, req.body?.messageMetadata);
-            const threadId = startBridgeTurn(runtime, prompt, String(req.body?.model || "") || undefined, clientId, attachments);
+            const threadId = startBridgeTurn(runtime, prompt, String(req.body?.model || "") || undefined, clientId, attachments, reasoningEffort(req.body?.effort));
             return res.json({ ok: true, threadId, runtime });
         }
         const requestedThreadId = String(req.body?.threadId || "");
@@ -582,11 +586,20 @@ export function startHttpServer() {
         const next = config.runtime || "";
         // 0.25.7: 换运行时就把画布侧会话切到新运行时，
         // 否则网页端仍拿着上一套 Codex 线程，连接面板会继续等 Codex 的 MCP 初始化。
-        if (next !== previous && bridgeRuntime(next)) {
+        if (next !== previous) {
             resetClaudeSession();
             resetGalleySession();
             session.beginConversation();
-            setActiveThread(next, { runtimeSwitched: true }, true);
+            if (bridgeRuntime(next)) {
+                // 0.28.4: bridge 运行时没有 Codex 线程，必须显式激活自己的会话 id，
+                // 否则网页拿到的 threadId 仍是上一个运行时的，连接面板会一直停在初始化。
+                setActiveThread(next, { runtimeSwitched: true }, true);
+                session.activateConversation(next);
+            } else {
+                // 0.28.4: 切回 Codex 不恢复旧对话，直接清空并准备一条全新线程。
+                setActiveThread("", { runtimeSwitched: true, emptyThread: true, draftThread: true }, true);
+                void prepareDraftThread("", "request").catch((error) => logger.warn("Failed to prepare codex thread after runtime switch", { error }));
+            }
         }
         if (next !== previous) emit("agent_bootstrap", { type: "runtime.changed", runtime: next, previous });
         res.json({ ok: true, runtime: next });
@@ -715,13 +728,20 @@ function setCors(req: Request, res: Response, url: URL, config: CanvasAgentConfi
     return config.origins.includes(origin);
 }
 
-/** 仅供非 Codex 运行时的模型选择；Claude CLI 使用模型别名。 */
-const CLAUDE_MODELS = [
-    { id: "default", model: "default", displayName: "默认模型", defaultReasoningEffort: "medium", supportedReasoningEfforts: [{ reasoningEffort: "low" }, { reasoningEffort: "medium" }, { reasoningEffort: "high" }], isDefault: true },
-    { id: "sonnet", model: "sonnet", displayName: "Claude Sonnet", defaultReasoningEffort: "medium", supportedReasoningEfforts: [{ reasoningEffort: "low" }, { reasoningEffort: "medium" }, { reasoningEffort: "high" }], isDefault: false },
-    { id: "opus", model: "opus", displayName: "Claude Opus", defaultReasoningEffort: "high", supportedReasoningEfforts: [{ reasoningEffort: "medium" }, { reasoningEffort: "high" }], isDefault: false },
-    { id: "haiku", model: "haiku", displayName: "Claude Haiku", defaultReasoningEffort: "low", supportedReasoningEfforts: [{ reasoningEffort: "low" }, { reasoningEffort: "medium" }], isDefault: false },
-];
+/** 仅供非 Codex 运行时的模型选择；Claude CLI 使用模型别名，档位来自 CLI 自己的合法枚举。 */
+async function claudeModels() {
+    const levels = await listClaudeEffortLevels();
+    const options = effortOptions(levels);
+    const entry = (id: string, displayName: string, preferred: "low" | "medium" | "high", isDefault: boolean) => ({
+        id,
+        model: id,
+        displayName,
+        defaultReasoningEffort: defaultEffort(levels, preferred),
+        supportedReasoningEfforts: options,
+        isDefault,
+    });
+    return [entry("default", "默认模型", "medium", true), entry("sonnet", "Claude Sonnet", "medium", false), entry("opus", "Claude Opus", "high", false), entry("haiku", "Claude Haiku", "low", false)];
+}
 
 /** Claude Code / Galley 由 canvas-agent 直接驱动 CLI，不走 Codex 的 MCP 会话。 */
 function bridgeRuntime(runtime: string): runtime is "claude" | "galley" {
