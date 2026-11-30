@@ -4,6 +4,7 @@ import { AGENT_PROMPT } from "../config.js";
 import { createAgentLogWriter } from "../utils/agent-runtime.js";
 import { errorMessage } from "../utils/value.js";
 import { isClaudeEffortLevel } from "./efforts.js";
+import { canvasAgentMcpCommand } from "./canvas-mcp.js";
 import { resolveCommand } from "./runtimes.js";
 import type { AgentEmit } from "./types.js";
 
@@ -60,9 +61,19 @@ function buildArgs(prompt: string, model?: string, effort?: string) {
     if (model && model !== "default") args.push("--model", model);
     // 0.28.4: 思考强度必须跟随画布侧选中的模型档位，否则用户选 high 也只会跑默认档。
     if (isClaudeEffortLevel(effort)) args.push("--effort", effort);
+    // 0.28.6: 与 Codex 一致——画布 MCP 由 canvas-agent 自己拉起本进程同一份代码，
+    // 不再依赖用户机器上 `claude mcp add` 注册的那份（它指向桌面打包文件、端口写死，
+    // 版本或开发分支一变就连不上）。--mcp-config 里的同名条目优先于全局配置。
+    args.push("--mcp-config", JSON.stringify({ mcpServers: { "infinite-canvas": canvasMcpServerEntry() } }));
     if (currentSessionId) args.push("--resume", currentSessionId);
     args.push(prompt, "--allowedTools", "mcp__infinite-canvas__*");
     return args;
+}
+
+/** canvas-agent 自身作为 MCP 服务时的 stdio 条目（Claude 的 mcpServers 格式）。 */
+function canvasMcpServerEntry() {
+    const command = canvasAgentMcpCommand();
+    return { type: "stdio", command: command.command, args: command.args, env: command.env };
 }
 
 type TurnContext = {

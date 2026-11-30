@@ -1,12 +1,12 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { createRequire } from "node:module";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 
 import { createAgentLogWriter } from "../utils/agent-runtime.js";
 import { VERSION } from "../config.js";
 import { logger } from "../utils/logger.js";
 import { field, type JsonRecord } from "../utils/value.js";
+import { canvasAgentMcpCommand } from "./canvas-mcp.js";
 import { codexEventHistory, type CodexEventHistory } from "./codex-event-history.js";
 import type { CodexNotificationParams, CodexPlanUpdate, CodexReasoningEffort, CodexRequestMethod, CodexRequestParams, CodexRequestResult, CodexSkillSelector, CodexTurnInput } from "./codex-protocol.js";
 import type { AgentEmit, AgentPermissionMode } from "./types.js";
@@ -19,7 +19,6 @@ type PendingDelta = { delta: string; itemType: string; params: ItemDeltaParams; 
 type ApprovalRequest = { id: number; method: string; params: JsonRecord; decision?: string };
 type PendingTurnStart = { threadId: string; prompt: string; messageText?: string; turnId?: string; onTurn?: (turnId: string) => void };
 
-const canvasAgentMcp = canvasAgentMcpCommand();
 const require = createRequire(import.meta.url);
 const STREAM_UPDATE_INTERVAL_MS = 40;
 const supplementalItemTypes = new Set(["agent_message", "reasoning", "plan", "mcp_tool_call", "command_execution", "file_change", "dynamic_tool_call", "collab_tool_call", "web_search", "image_view", "image_generation", "context_compaction"]);
@@ -779,24 +778,9 @@ function turnCacheKey(threadId: string, turnId: string) {
     return `${threadId}\0${turnId}`;
 }
 
-/** 生成 Codex 调用 Canvas Agent MCP 的启动命令。 */
-function canvasAgentMcpCommand() {
-    // 桌面端把整个 canvas-agent 打成单文件分发，入口名不再是 index.js，
-    // 由主进程通过 CANVAS_AGENT_ENTRY 明确告知，子进程才能正确以 mcp 模式启动。
-    const current = process.env.CANVAS_AGENT_ENTRY || process.argv.find((arg) => /index\.(t|j)s$/.test(arg)) || "";
-    const entry = path.resolve(current || fileURLToPath(new URL("../index.js", import.meta.url)));
-    const tsx = path.join(path.dirname(entry), "..", "node_modules", "tsx", "dist", "cli.mjs");
-    // 打包版 command 就是应用自己的可执行文件（Electron）。Codex 拉起它时必须带
-    // ELECTRON_RUN_AS_NODE=1，否则启动的是 GUI 进程而不是 MCP 服务，握手会立刻断开，
-    // Codex 侧只看到「initialize response: connection closed」。
-    const env = { ELECTRON_RUN_AS_NODE: "1", CANVAS_AGENT_ENTRY: entry };
-    return entry.endsWith(".ts")
-        ? { command: process.execPath, args: [tsx, entry, "mcp"], env }
-        : { command: process.execPath, args: [entry, "mcp"], env };
-}
-
 /** 生成 Codex app-server 使用的 MCP 配置。 */
 function codexConfig(permissionMode: AgentPermissionMode) {
+    const canvasAgentMcp = canvasAgentMcpCommand();
     return { model_reasoning_summary: "auto", ...(permissionMode === "automatic" ? { approvals_reviewer: "auto_review" } : {}), mcp_servers: { "infinite-canvas": { command: canvasAgentMcp.command, args: canvasAgentMcp.args, env: canvasAgentMcp.env, default_tools_approval_mode: "approve", startup_timeout_sec: 20, tool_timeout_sec: 90 } } };
 }
 

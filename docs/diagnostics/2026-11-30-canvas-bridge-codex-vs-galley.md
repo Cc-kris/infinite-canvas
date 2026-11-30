@@ -62,3 +62,20 @@ CALLS=["canvas_get_state","canvas_create_text_node"]  N=2
 - 每轮多一次 CLI 往返（数秒级），不是流式工具事件。
 - 工具调用依赖模型遵从文本协议；Codex 是结构化 tool call，稳定性更高。协议里已加规则与 few-shot，但仍属概率行为。
 - 中断只在本轮边界生效（`interrupted` 检查在轮询里）。
+
+## 6. Claude Code 运行时同样改成自注入（0.28.6+）
+
+原来 Claude 依赖用户手动 `claude mcp add infinite-canvas ...` 的全局注册，且本机那条指向 `desktop/agent/canvas-agent.mjs` + 固定 17371——换构建、换端口、换机器就废，用户看到的就是「Claude 调不动画布」。
+
+现在与 Codex 同源：`src/agent/canvas-mcp.ts` 导出 `canvasAgentMcpCommand()`（按存在性挑 `index.ts`/`index.js`、带 `ELECTRON_RUN_AS_NODE`/`CANVAS_AGENT_ENTRY`、非默认配置目录时透传 `CANVAS_AGENT_CONFIG_DIR`），Codex 用它写 `mcp_servers`，Claude 用它生成 `--mcp-config '<JSON>'` 内联注入（工具名仍是 `mcp__infinite-canvas__*`，`--allowedTools` 不变）。
+
+真实验证（claude CLI 2.1.332）：
+
+```
+init: "infinite-canvas","status":"connected","source":"dynamic"   ← 来自 --mcp-config，不是全局注册
+tool_use: mcp__infinite-canvas__canvas_get_state → tool_result: "当前没有已连接画布"
+```
+
+第二条返回的是**服务端业务文案**而不是 `fetch failed`，说明 MCP→HTTP→session 全链路通（临时服务起在 17899，`CANVAS_AGENT_CONFIG_DIR=/tmp/ic-e2ecfg`，用完即关）。与用户全局注册同名不冲突：init 里只出现 dynamic 那一条，我们的配置覆盖全局。
+
+注意：不要在 Claude 上加 `--strict-mcp-config`，那会把用户自己的 playwright 等 MCP 一起关掉。
