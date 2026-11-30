@@ -69,16 +69,22 @@ export function startHttpServer() {
         // 0.25.7: 与 Codex 对齐，图片附件也要把附件清单交给 Agent，否则选了图等于没选。
         const turnPrompt = withAttachmentContext(prompt, attachments.flatMap((item) => (item.id ? [{ id: String(item.id), name: String(item.name || "image") }] : [])));
         session.bindClient(clientId);
+        // 0.28.6: 与 Codex 对齐——桥接也要登记本轮附件，否则 canvas_create_attachment_nodes 拿不到图。
+        if (attachments.length) session.setTurnAttachments(clientId, attachments);
         session.activateConversation(threadId, clientId || undefined);
         session.markConversationRunning(threadId);
         const bridgeEmit = (type: string, payload: unknown) => {
             emit(type, payload);
             const value = payload && typeof payload === "object" && !Array.isArray(payload) ? payload as Record<string, unknown> : {};
-            if (type === "agent_done" || (type === "agent_event" && value.type === "turn.completed")) session.finishConversationRun(threadId);
+            if (type === "agent_done" || (type === "agent_event" && value.type === "turn.completed")) {
+                // 回合结束就清附件，避免下一轮误用到上一轮的图。
+                if (type === "agent_done") session.clearTurnAttachments(clientId);
+                session.finishConversationRun(threadId);
+            }
         };
         // 0.28.4: 思考强度必须跟着画布侧的选择走，否则用户选了什么后端都用默认档。
         if (runtime === "claude") runClaudeTurn({ prompt: turnPrompt, emit: bridgeEmit, model, effort });
-        else void runGalleyTurn({ prompt: turnPrompt, emit: bridgeEmit, model, effort, canvasState: session.canvasStateSummary(), callTool: (name, input) => session.callTool(name, input) });
+        else void runGalleyTurn({ prompt: turnPrompt, emit: bridgeEmit, model, effort, canvasState: () => session.canvasStateSummary(), callTool: (name, input) => session.callTool(name, input) });
         return threadId;
     };
     const prepareDraftThread = (clientId: string, permission: AgentPermissionMode) => {
@@ -608,7 +614,7 @@ export function startHttpServer() {
     /** 0.23: Galley 运行时没有 MCP，由 canvas-agent 驱动会话并回传画布操作。 */
     app.post("/agent/galley/turn", route(async (req, res) => {
         if (session.codexBusy) return res.status(409).json({ ok: false, error: "Agent 正在运行，请稍后重试" });
-        await runGalleyTurn({ prompt: String(req.body?.prompt || ""), emit, model: String(req.body?.model || "") || undefined, effort: reasoningEffort(req.body?.effort), canvasState: session.canvasStateSummary(), callTool: (name, input) => session.callTool(name, input) });
+        await runGalleyTurn({ prompt: String(req.body?.prompt || ""), emit, model: String(req.body?.model || "") || undefined, effort: reasoningEffort(req.body?.effort), canvasState: () => session.canvasStateSummary(), callTool: (name, input) => session.callTool(name, input) });
         res.json({ ok: true });
     }));
     app.use((_req, res) => res.status(404).json({ ok: false, error: "not found" }));
