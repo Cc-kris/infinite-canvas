@@ -531,6 +531,35 @@ test("切换活动线程会清除上一线程的实时快照", (t) => {
 });
 
 /** 创建用于测试的画布 SSE 连接。 */
+test("galley 桥接读到画布摘要，且旧 MCP 工具名仍能写画布", async (t) => {
+    const session = new CanvasSession();
+    const client = connect(session, "bridge");
+    t.after(() => client.close());
+    session.updateState(
+        {
+            ...snapshot("canvas-bridge"),
+            nodes: [{ id: "text-1", type: "text", title: "标题", position: { x: 0, y: 0 }, width: 340, height: 240, metadata: { content: "老提示词", status: "idle" } }],
+        },
+        "bridge",
+    );
+
+    // 没有 MCP 的运行时靠这段摘要知道画布上有什么，nodeId 必须出现。
+    const summary = session.canvasStateSummary() as unknown as { projectId: string; nodes: Array<Record<string, unknown>> };
+    assert.equal(summary.projectId, "canvas-bridge");
+    assert.equal(summary.nodes.length, 1);
+    assert.equal(summary.nodes[0].id, "text-1");
+
+    // 协议里写的 add_text_nodes 属于 MCP 工具名，落到画布要变成原子 add_node。
+    const result = session.callTool("canvas_create_text_nodes", { items: [{ text: "第一段" }, { text: "第二段" }] });
+    const call = client.event("tool_call");
+    assert.equal(field(call, "name"), "canvas_apply_ops");
+    const ops = (field(call, "input") as Record<string, unknown> | undefined)?.ops;
+    const list = ops as Array<Record<string, unknown>>;
+    assert.equal(list.filter((op) => op.type === "add_node" && op.nodeType === "text").length, 2);
+    session.resolveResult("bridge", { requestId: String(field(call, "requestId")), result: { ok: true } });
+    assert.deepEqual(await result, { ok: true });
+});
+
 function connect(session: CanvasSession, clientId: string, activeThreadId = "") {
     const response = new FakeSseResponse();
     session.openEvents(new URL(`http://127.0.0.1/events?clientId=${clientId}`), response as unknown as ServerResponse, activeThreadId);

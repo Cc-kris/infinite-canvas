@@ -78,7 +78,7 @@ export function startHttpServer() {
         };
         // 0.28.4: 思考强度必须跟着画布侧的选择走，否则用户选了什么后端都用默认档。
         if (runtime === "claude") runClaudeTurn({ prompt: turnPrompt, emit: bridgeEmit, model, effort });
-        else void runGalleyTurn({ prompt: turnPrompt, emit: bridgeEmit, model, effort, callTool: (name, input) => session.callTool(name, input) });
+        else void runGalleyTurn({ prompt: turnPrompt, emit: bridgeEmit, model, effort, canvasState: session.canvasStateSummary(), callTool: (name, input) => session.callTool(name, input) });
         return threadId;
     };
     const prepareDraftThread = (clientId: string, permission: AgentPermissionMode) => {
@@ -608,7 +608,7 @@ export function startHttpServer() {
     /** 0.23: Galley 运行时没有 MCP，由 canvas-agent 驱动会话并回传画布操作。 */
     app.post("/agent/galley/turn", route(async (req, res) => {
         if (session.codexBusy) return res.status(409).json({ ok: false, error: "Agent 正在运行，请稍后重试" });
-        await runGalleyTurn({ prompt: String(req.body?.prompt || ""), emit, callTool: (name, input) => session.callTool(name, input) });
+        await runGalleyTurn({ prompt: String(req.body?.prompt || ""), emit, model: String(req.body?.model || "") || undefined, effort: reasoningEffort(req.body?.effort), canvasState: session.canvasStateSummary(), callTool: (name, input) => session.callTool(name, input) });
         res.json({ ok: true });
     }));
     app.use((_req, res) => res.status(404).json({ ok: false, error: "not found" }));

@@ -1,7 +1,9 @@
 import { spawn } from "node:child_process";
 
 import { AGENT_PROMPT } from "../config.js";
+import type { CanvasSnapshot } from "../canvas/types.js";
 import { errorMessage } from "../utils/value.js";
+import { canvasStateSection, CANVAS_OPS_PROTOCOL, normalizeCanvasOps } from "./ops-protocol.js";
 import { GALLEY_EFFORT_LEVELS, defaultEffort, effortOptions, isEffortLevel, type EffortLevel } from "./efforts.js";
 import { resolveCommand } from "./runtimes.js";
 import type { AgentEmit } from "./types.js";
@@ -37,18 +39,6 @@ export function galleySessionId() {
     return currentSessionId;
 }
 
-/** 无 MCP 的运行时通过围栏代码块回传画布操作，这里统一声明协议。 */
-const OPS_PROTOCOL = [
-    "",
-    "## 画布操作输出协议（重要）",
-    "你无法直接调用 MCP 工具。需要修改画布时，在回答里追加一个 ```canvas-ops 代码块，内容为 JSON 数组，元素形如：",
-    '```canvas-ops',
-    '[{ "type": "add_text_nodes", "items": [{ "text": "示例" }] }]',
-    "```",
-    "可用 type 与 MCP 工具同名语义：add_node / add_text_nodes / update_node / delete_nodes / create_image_prompt_flow / create_generation_flow。",
-    "不需要改画布时不要输出该代码块。",
-].join("\n");
-
 type GalleyTurnOptions = {
     prompt: string;
     emit: AgentEmit;
@@ -58,25 +48,33 @@ type GalleyTurnOptions = {
     model?: string;
     /** 用户在画布侧选的思考强度；通过 GA 的 `/session.reasoning_effort=<level>` 下发到会话。 */
     effort?: string;
+    /** 本轮开始时的画布快照：Galley 没有 MCP 读不到画布，只能随任务注入。 */
+    canvasState?: CanvasSnapshot | null;
 };
 
 /** 用 Galley CLI 跑一轮对话，并把结果与画布操作回传给网页。 */
-export async function runGalleyTurn({ prompt, emit, callTool, model, effort }: GalleyTurnOptions) {
+export async function runGalleyTurn({ prompt, emit, callTool, model, effort, canvasState = null }: GalleyTurnOptions) {
     if (!prompt.trim()) return;
     const threadId = "galley";
     const turnId = `galley-${Date.now()}`;
     interrupted = false;
     emit("agent_event", { agent: "galley", threadId, turnId, type: "turn.started" });
     try {
-        const task = `${AGENT_PROMPT}\n${OPS_PROTOCOL}\n\n用户请求：${prompt}`;
+        const task = `${AGENT_PROMPT}\n${CANVAS_OPS_PROTOCOL}\n${canvasStateSection(canvasState)}\n\n用户请求：${prompt}`;
         const { sessionId, baseline } = await dispatch(task, model, effort, emit);
         const text = await waitForAnswer(sessionId, baseline);
-        const { clean, ops } = extractOps(text);
-        if (ops.length) {
+        const { clean, ops: rawOps } = extractOps(text);
+        let answer = clean;
+        if (rawOps.length) {
             try {
+                // 0.28.5: 模型可能给 MCP 工具名（add_text_nodes 等），先归一化成原子操作再落画布。
+                const ops = normalizeCanvasOps(rawOps, canvasState);
                 await callTool("canvas_apply_ops", { ops });
             } catch (error) {
-                emit("agent_log", { text: `画布操作失败：${errorMessage(error)}` });
+                // 画布拒绝时不能让用户以为改成功了：把原因追加到回答里。
+                const reason = errorMessage(error);
+                emit("agent_log", { text: `画布操作失败：${reason}` });
+                answer = `${clean}\n\n画布操作未执行：${reason}`.trim();
             }
         }
         emit("agent_event", {
@@ -84,7 +82,7 @@ export async function runGalleyTurn({ prompt, emit, callTool, model, effort }: G
             threadId,
             turnId,
             type: "item.completed",
-            item: { id: `galley-${Date.now()}`, type: "agent_message", text: clean },
+            item: { id: `galley-${Date.now()}`, type: "agent_message", text: answer },
         });
         emit("agent_event", { agent: "galley", threadId, turnId, type: "turn.completed", status: "completed" });
         emit("agent_done", { agent: "galley", code: 0 });
@@ -301,7 +299,8 @@ function runCli(args: string[]) {
 /** 从回答中拆出 canvas-ops 代码块。 */
 export function extractOps(text: string) {
     const ops: unknown[] = [];
-    const clean = text.replace(/```canvas-ops\s*([\s\S]*?)```/g, (_match, body: string) => {
+    // 模型偶尔写成 ```json canvas-ops 或 canvas_ops，这里一并收。
+    const clean = text.replace(/```(?:json\s*)?canvas[-_]ops\s*([\s\S]*?)```/g, (_match, body: string) => {
         try {
             const parsed = JSON.parse(body.trim());
             if (Array.isArray(parsed)) ops.push(...parsed);
