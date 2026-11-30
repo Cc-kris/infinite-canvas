@@ -198,6 +198,15 @@ export class CanvasSession {
         return this.clients.has(clientId) ? this.canvasStates.get(clientId) || null : null;
     }
 
+    /**
+     * 给没有 MCP 的运行时（Galley）用的画布快照：压缩后返回，没有连画布时返回 null 而不是抛错，
+     * 这样桥接轮次仍能正常回答，只是提示「当前没有已连接画布」。
+     */
+    canvasStateSummary() {
+        const state = this.canvasState;
+        return state ? compactCanvasState(state) : null;
+    }
+
     /** 原子取得 Codex 写操作权限，避免多个网页并发切换或修改会话。 */
     beginCodexMutation() {
         if (this.codexState.busy || this.codexMutationBusy) return false;

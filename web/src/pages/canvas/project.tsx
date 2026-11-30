@@ -45,6 +45,7 @@ import { CanvasZoomControls } from "@/components/canvas/canvas-zoom-controls";
 import { useAgentStore } from "@/stores/use-agent-store";
 import { useCanvasStore } from "@/stores/canvas/use-canvas-store";
 import { useAgentBridge } from "@/pages/canvas/hooks/use-agent-bridge";
+import type { GenerationReadiness } from "@/pages/canvas/hooks/use-agent-bridge";
 import { usePluginHost } from "@/pages/canvas/hooks/use-plugin-host";
 import { buildNodeMentionReferences, getGroupResourceNodes, isCanvasReferenceNode, type CanvasResourceReference } from "@/lib/canvas/canvas-resource-references";
 import { exportCanvasProjects } from "@/lib/canvas/canvas-export";
@@ -797,6 +798,23 @@ function InfiniteCanvasPage() {
         return map;
     }, [connections, nodeById]);
     const referenceConnectedNodeIds = useMemo(() => new Set([referencePickerNodeId, ...(referencePickerNodeId ? connectedNodesByNodeId.get(referencePickerNodeId)?.flatMap((node) => node.type === CanvasNodeType.Group ? [node.id, ...getGroupResourceNodes(node.id, nodes).map((child) => child.id)] : [node.id]) || [] : [])].filter((id): id is string => Boolean(id))), [connectedNodesByNodeId, nodes, referencePickerNodeId]);
+    /**
+     * 生成前的就绪校验，界面按钮和 Agent 共用同一套判断。
+     * 0.28.5 之前 Agent 侧缺 API Key 只是静默 return，界面上什么都不发生，只能靠用户自己猜。
+     */
+    const checkGenerationReady = useCallback<GenerationReadiness>(
+        (nodeId, mode, prompt) => {
+            const sourceNode = nodesRef.current.find((node) => node.id === nodeId);
+            if (!sourceNode) return { ok: false, error: t("canvas.projectPage.agentNodeMissing", { id: nodeId }) };
+            const generationConfig = buildGenerationConfig(effectiveConfig, sourceNode, mode);
+            if (!isAiConfigReady(generationConfig, generationConfig.model)) return { ok: false, error: t("canvas.plugins.aiConfigRequired") };
+            const metadataPrompt = [sourceNode.metadata?.composerContent, sourceNode.metadata?.prompt].find((value) => typeof value === "string" && value.trim());
+            if (!prompt.trim() && !metadataPrompt) return { ok: false, error: t("canvas.projectPage.agentPromptMissing", { id: nodeId }) };
+            return { ok: true };
+        },
+        [effectiveConfig, isAiConfigReady, t],
+    );
+
     const { applyAgentOps } = useAgentBridge({
         projectId,
         title: currentProject?.title,
@@ -809,6 +827,7 @@ function InfiniteCanvasPage() {
         selectedNodeIdsRef,
         viewportRef,
         generateNodeRef,
+        checkGeneration: checkGenerationReady,
         setNodes,
         setConnections,
         setSelectedNodeIds,
@@ -2325,12 +2344,16 @@ function InfiniteCanvasPage() {
 
     const handleGenerateNode = useCallback(
         async (nodeId: string, mode: CanvasNodeGenerationMode, prompt: string) => {
+            const ready = checkGenerationReady(nodeId, mode, prompt);
             const sourceNode = nodesRef.current.find((node) => node.id === nodeId);
-            const generationConfig = buildGenerationConfig(effectiveConfig, sourceNode, mode);
-            if (!isAiConfigReady(generationConfig, generationConfig.model)) {
-                openConfigDialog(true);
+            if (!ready.ok) {
+                // 让失败看得见：配置问题顺手拉起配置面板，其余用 toast 说清原因（Agent 侧拿到的也是这句话）。
+                const generationConfig = buildGenerationConfig(effectiveConfig, sourceNode, mode);
+                if (sourceNode && !isAiConfigReady(generationConfig, generationConfig.model)) openConfigDialog(true);
+                message.warning(ready.error);
                 return;
             }
+            const generationConfig = buildGenerationConfig(effectiveConfig, sourceNode, mode);
 
             // useBuiltinPanel.writeBackToSelf reuses built-in generation while writing the result back to the plugin node.
             // Image mode currently supports display-only nodes such as panoramas, with a useBuiltinPanel.promptPrefix.

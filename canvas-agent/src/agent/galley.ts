@@ -1,7 +1,10 @@
 import { spawn } from "node:child_process";
 
 import { AGENT_PROMPT } from "../config.js";
+import type { CanvasSnapshot } from "../canvas/types.js";
 import { errorMessage } from "../utils/value.js";
+import { canvasStateSection, CANVAS_OPS_PROTOCOL, normalizeCanvasOps } from "./ops-protocol.js";
+import { GALLEY_EFFORT_LEVELS, defaultEffort, effortOptions, isEffortLevel, type EffortLevel } from "./efforts.js";
 import { resolveCommand } from "./runtimes.js";
 import type { AgentEmit } from "./types.js";
 
@@ -21,29 +24,20 @@ let currentSessionId = "";
 let currentSessionModel = "";
 /** 本轮是否已被用户中断：轮询线程据此提前退出，不再等满 15 分钟。 */
 let interrupted = false;
+/** 已下发给当前会话的思考强度；同一档位不重复发 slash 指令，避免污染会话记录。 */
+let currentSessionEffort = "";
 
 /** 断开/重置会话时清空 Galley 会话上下文。 */
 export function resetGalleySession() {
     currentSessionId = "";
     currentSessionModel = "";
+    currentSessionEffort = "";
 }
 
 /** 当前 Galley 会话 id（调试与日志用）。 */
 export function galleySessionId() {
     return currentSessionId;
 }
-
-/** 无 MCP 的运行时通过围栏代码块回传画布操作，这里统一声明协议。 */
-const OPS_PROTOCOL = [
-    "",
-    "## 画布操作输出协议（重要）",
-    "你无法直接调用 MCP 工具。需要修改画布时，在回答里追加一个 ```canvas-ops 代码块，内容为 JSON 数组，元素形如：",
-    '```canvas-ops',
-    '[{ "type": "add_text_nodes", "items": [{ "text": "示例" }] }]',
-    "```",
-    "可用 type 与 MCP 工具同名语义：add_node / add_text_nodes / update_node / delete_nodes / create_image_prompt_flow / create_generation_flow。",
-    "不需要改画布时不要输出该代码块。",
-].join("\n");
 
 type GalleyTurnOptions = {
     prompt: string;
@@ -52,25 +46,35 @@ type GalleyTurnOptions = {
     callTool: (name: string, input: unknown) => Promise<unknown>;
     /** 用户在画布侧选的模型（`galley llm list` 的 displayName）。 */
     model?: string;
+    /** 用户在画布侧选的思考强度；通过 GA 的 `/session.reasoning_effort=<level>` 下发到会话。 */
+    effort?: string;
+    /** 本轮开始时的画布快照：Galley 没有 MCP 读不到画布，只能随任务注入。 */
+    canvasState?: CanvasSnapshot | null;
 };
 
 /** 用 Galley CLI 跑一轮对话，并把结果与画布操作回传给网页。 */
-export async function runGalleyTurn({ prompt, emit, callTool, model }: GalleyTurnOptions) {
+export async function runGalleyTurn({ prompt, emit, callTool, model, effort, canvasState = null }: GalleyTurnOptions) {
     if (!prompt.trim()) return;
     const threadId = "galley";
     const turnId = `galley-${Date.now()}`;
     interrupted = false;
     emit("agent_event", { agent: "galley", threadId, turnId, type: "turn.started" });
     try {
-        const task = `${AGENT_PROMPT}\n${OPS_PROTOCOL}\n\n用户请求：${prompt}`;
-        const { sessionId, baseline } = await dispatch(task, model, emit);
+        const task = `${AGENT_PROMPT}\n${CANVAS_OPS_PROTOCOL}\n${canvasStateSection(canvasState)}\n\n用户请求：${prompt}`;
+        const { sessionId, baseline } = await dispatch(task, model, effort, emit);
         const text = await waitForAnswer(sessionId, baseline);
-        const { clean, ops } = extractOps(text);
-        if (ops.length) {
+        const { clean, ops: rawOps } = extractOps(text);
+        let answer = clean;
+        if (rawOps.length) {
             try {
+                // 0.28.5: 模型可能给 MCP 工具名（add_text_nodes 等），先归一化成原子操作再落画布。
+                const ops = normalizeCanvasOps(rawOps, canvasState);
                 await callTool("canvas_apply_ops", { ops });
             } catch (error) {
-                emit("agent_log", { text: `画布操作失败：${errorMessage(error)}` });
+                // 画布拒绝时不能让用户以为改成功了：把原因追加到回答里。
+                const reason = errorMessage(error);
+                emit("agent_log", { text: `画布操作失败：${reason}` });
+                answer = `${clean}\n\n画布操作未执行：${reason}`.trim();
             }
         }
         emit("agent_event", {
@@ -78,7 +82,7 @@ export async function runGalleyTurn({ prompt, emit, callTool, model }: GalleyTur
             threadId,
             turnId,
             type: "item.completed",
-            item: { id: `galley-${Date.now()}`, type: "agent_message", text: clean },
+            item: { id: `galley-${Date.now()}`, type: "agent_message", text: answer },
         });
         emit("agent_event", { agent: "galley", threadId, turnId, type: "turn.completed", status: "completed" });
         emit("agent_done", { agent: "galley", code: 0 });
@@ -94,7 +98,7 @@ export async function runGalleyTurn({ prompt, emit, callTool, model }: GalleyTur
  * 把这一轮任务投给 Galley：已有会话就 `session send` 续接（保留上下文），
  * 没有会话或会话已失效才 `session new`。返回本轮起点，用来区分新回复与历史。
  */
-async function dispatch(task: string, model: string | undefined, emit: AgentEmit) {
+async function dispatch(task: string, model: string | undefined, effort: string | undefined, emit: AgentEmit) {
     // 0.25.7: Galley 的模型在会话创建时固定，换模型必须新建会话，否则选择不生效。
     const wanted = model && model !== "default" ? model : "";
     if (currentSessionId && currentSessionModel !== wanted) {
@@ -102,8 +106,10 @@ async function dispatch(task: string, model: string | undefined, emit: AgentEmit
         resetGalleySession();
     }
     if (currentSessionId) {
+        // 起点必须在发任何消息之前取：slash 控制指令也会推进 turnIndex。
         const baseline = await lastTurnIndex(currentSessionId);
         try {
+            await applyEffort(currentSessionId, effort, emit);
             await runCli(["session", "send", currentSessionId, task]);
             emit("agent_log", { text: `Galley session: ${currentSessionId}（续接）` });
             return { sessionId: currentSessionId, baseline };
@@ -116,8 +122,29 @@ async function dispatch(task: string, model: string | undefined, emit: AgentEmit
     currentSessionId = sessionId;
     currentSessionModel = model && model !== "default" ? model : "";
     emit("agent_log", { text: `Galley session: ${sessionId}` });
+    // GA 用首条用户消息派生会话标题，所以新会话的首条消息必须是真实任务；
+    // 档位只能在会话建好之后补发，因此首轮按模型默认档位跑，下一轮起按所选档位。
+    await applyEffort(sessionId, effort, emit, true);
     // 新会话首轮回复的 turnIndex 就是 0，起点必须取 -1，否则永远等不到。
     return { sessionId, baseline: -1 };
+}
+
+/**
+ * 思考强度通过 GA 的 slash 指令下发：`/session.reasoning_effort=<level>`。
+ * GA 收到后直接 setattr 到 llm 后端并消费这条消息（不进模型上下文、不产生回答），
+ * 代价是它在 Galley 会话记录里留下一行用户消息，所以同档位只在变更时发送。
+ */
+async function applyEffort(sessionId: string, effort: string | undefined, emit: AgentEmit, deferred = false) {
+    const level: EffortLevel | undefined = isEffortLevel(effort) ? effort : undefined;
+    if (!level || level === currentSessionEffort) return;
+    try {
+        await runCli(["session", "send", sessionId, `/session.reasoning_effort=${level}`]);
+        currentSessionEffort = level;
+        emit("agent_log", { text: deferred ? `思考强度 ${level} 已登记，下一轮起生效` : `思考强度已设为 ${level}` });
+    } catch (error) {
+        // 档位下发失败不该阻断本轮任务，只是退回模型默认档位。
+        emit("agent_log", { text: `思考强度设置失败（本轮按默认档位）：${errorMessage(error)}` });
+    }
 }
 
 /** 中断当前 Galley 轮次；返回是否真的发出了停止指令。 */
@@ -154,15 +181,17 @@ export async function listGalleyModels() {
                 id: String(row.key || name),
                 model: name,
                 displayName: name,
-                defaultReasoningEffort: "medium",
-                supportedReasoningEfforts: [] as Array<{ reasoningEffort: string }>,
+                defaultReasoningEffort: defaultEffort(GALLEY_EFFORT_LEVELS),
+                // 0.28.4: 以前这里恒为空数组，画布只剩一个「中」可选；
+                // 现在按 GA 会话层真实接受的档位返回，用户可按模型挑强度。
+                supportedReasoningEfforts: effortOptions(GALLEY_EFFORT_LEVELS),
                 isDefault: Boolean(row.isCurrent),
             };
         })
         .filter(Boolean) as Array<Record<string, unknown>>;
     return {
         data: [
-            { id: "default", model: "default", displayName: "跟随 Galley 当前模型", defaultReasoningEffort: "medium", supportedReasoningEfforts: [], isDefault: !rows.some((row) => row.isCurrent) },
+            { id: "default", model: "default", displayName: "跟随 Galley 当前模型", defaultReasoningEffort: defaultEffort(GALLEY_EFFORT_LEVELS), supportedReasoningEfforts: effortOptions(GALLEY_EFFORT_LEVELS), isDefault: !rows.some((row) => row.isCurrent) },
             ...data,
         ],
     };
@@ -270,7 +299,8 @@ function runCli(args: string[]) {
 /** 从回答中拆出 canvas-ops 代码块。 */
 export function extractOps(text: string) {
     const ops: unknown[] = [];
-    const clean = text.replace(/```canvas-ops\s*([\s\S]*?)```/g, (_match, body: string) => {
+    // 模型偶尔写成 ```json canvas-ops 或 canvas_ops，这里一并收。
+    const clean = text.replace(/```(?:json\s*)?canvas[-_]ops\s*([\s\S]*?)```/g, (_match, body: string) => {
         try {
             const parsed = JSON.parse(body.trim());
             if (Array.isArray(parsed)) ops.push(...parsed);
