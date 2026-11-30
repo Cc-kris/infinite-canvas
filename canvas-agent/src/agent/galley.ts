@@ -3,7 +3,7 @@ import { spawn } from "node:child_process";
 import { AGENT_PROMPT } from "../config.js";
 import type { CanvasSnapshot } from "../canvas/types.js";
 import { errorMessage } from "../utils/value.js";
-import { canvasStateSection, CANVAS_OPS_PROTOCOL, normalizeCanvasOps } from "./ops-protocol.js";
+import { canvasStateSection, CANVAS_OPS_PROTOCOL, CANVAS_TOOL_PROTOCOL, extractCanvasToolCalls, normalizeCanvasOps } from "./ops-protocol.js";
 import { GALLEY_EFFORT_LEVELS, defaultEffort, effortOptions, isEffortLevel, type EffortLevel } from "./efforts.js";
 import { resolveCommand } from "./runtimes.js";
 import type { AgentEmit } from "./types.js";
@@ -17,6 +17,8 @@ function galleyBin() {
 }
 const POLL_INTERVAL_MS = 1500;
 const TIMEOUT_MS = Number(process.env.GALLEY_TURN_TIMEOUT_MS) || 15 * 60 * 1000;
+/** 没有 finalAnswer 时（少数模型），内容静止这么久才认作回合结束。 */
+const IDLE_TIMEOUT_MS = 60 * 1000;
 
 /** 当前 Galley 会话 id：同一画布对话复用，才能像 Codex 那样保持上下文。 */
 let currentSessionId = "";
@@ -48,34 +50,90 @@ type GalleyTurnOptions = {
     model?: string;
     /** 用户在画布侧选的思考强度；通过 GA 的 `/session.reasoning_effort=<level>` 下发到会话。 */
     effort?: string;
-    /** 本轮开始时的画布快照：Galley 没有 MCP 读不到画布，只能随任务注入。 */
-    canvasState?: CanvasSnapshot | null;
+    /** 每轮取最新画布快照：Galley 没有 MCP，只能随任务注入。 */
+    canvasState?: () => CanvasSnapshot | null;
 };
 
+/** 每轮最多回灌几次工具结果；超出就让用户再发一次，避免 CLI 往返无上限。 */
+const MAX_TOOL_ROUNDS = Math.max(1, Number(process.env.GALLEY_TOOL_ROUNDS) || 3);
+/** 工具结果回灌给模型时截断，避免 canvas_get_state 之类的大快照撑爆上下文。 */
+const TOOL_RESULT_LIMIT = 4000;
+
+/** 把工具结果序列化成可回灌的文本。 */
+function truncateResult(value: unknown) {
+    let text: string;
+    try {
+        text = typeof value === "string" ? value : JSON.stringify(value);
+    } catch {
+        text = String(value);
+    }
+    return text.length > TOOL_RESULT_LIMIT ? `${text.slice(0, TOOL_RESULT_LIMIT)}…（已截断）` : text;
+}
+
 /** 用 Galley CLI 跑一轮对话，并把结果与画布操作回传给网页。 */
-export async function runGalleyTurn({ prompt, emit, callTool, model, effort, canvasState = null }: GalleyTurnOptions) {
+export async function runGalleyTurn({ prompt, emit, callTool, model, effort, canvasState = () => null }: GalleyTurnOptions) {
     if (!prompt.trim()) return;
     const threadId = "galley";
     const turnId = `galley-${Date.now()}`;
     interrupted = false;
     emit("agent_event", { agent: "galley", threadId, turnId, type: "turn.started" });
     try {
-        const task = `${AGENT_PROMPT}\n${CANVAS_OPS_PROTOCOL}\n${canvasStateSection(canvasState)}\n\n用户请求：${prompt}`;
-        const { sessionId, baseline } = await dispatch(task, model, effort, emit);
-        const text = await waitForAnswer(sessionId, baseline);
-        const { clean, ops: rawOps } = extractOps(text);
-        let answer = clean;
-        if (rawOps.length) {
-            try {
-                // 0.28.5: 模型可能给 MCP 工具名（add_text_nodes 等），先归一化成原子操作再落画布。
-                const ops = normalizeCanvasOps(rawOps, canvasState);
-                await callTool("canvas_apply_ops", { ops });
-            } catch (error) {
-                // 画布拒绝时不能让用户以为改成功了：把原因追加到回答里。
-                const reason = errorMessage(error);
-                emit("agent_log", { text: `画布操作失败：${reason}` });
-                answer = `${clean}\n\n画布操作未执行：${reason}`.trim();
+        // 0.28.6: 工具回环——模型写 canvas-tool 块，这里立即执行并把结果回灌下一轮，
+        // 语义上等价 Codex 的 MCP 往返（可实时读数、可拿到错误重试）。
+        let task = [
+            "## 本轮环境（务必先读）",
+            "你没有 MCP、没有内置工具、没有文件读写权限；你唯一能操作画布的方式就是输出 canvas-tool 代码块。用户在等你改画布时，不要只描述计划，直接输出工具块。",
+            CANVAS_TOOL_PROTOCOL,
+            CANVAS_OPS_PROTOCOL,
+            AGENT_PROMPT,
+            canvasStateSection(canvasState()),
+            "",
+            `用户请求：${prompt}`,
+        ].filter(Boolean).join("\n");
+        let answer = "";
+        for (let round = 0; round <= MAX_TOOL_ROUNDS; round += 1) {
+            const { sessionId, baseline } = await dispatch(task, model, effort, emit);
+            const text = await waitForAnswer(sessionId, baseline);
+            const toolBlock = extractCanvasToolCalls(text);
+            const { clean, ops: rawOps } = extractOps(toolBlock.clean);
+            let answerText = clean;
+            if (rawOps.length) {
+                try {
+                    // 0.28.5: 模型可能给 MCP 工具名（add_text_nodes 等），先归一化成原子操作再落画布。
+                    const ops = normalizeCanvasOps(rawOps, canvasState());
+                    await callTool("canvas_apply_ops", { ops });
+                } catch (error) {
+                    // 画布拒绝时不能让用户以为改成功了：把原因追加到回答里。
+                    const reason = errorMessage(error);
+                    emit("agent_log", { text: `画布操作失败：${reason}` });
+                    answerText = `${clean}\n\n画布操作未执行：${reason}`.trim();
+                }
             }
+            answer = answerText || answer;
+            if (!toolBlock.calls.length) break;
+            if (round === MAX_TOOL_ROUNDS) {
+                answer = `${answer}\n\n（本轮已达到 ${MAX_TOOL_ROUNDS} 轮工具调用上限，剩下的操作没有执行；如果需要继续，请再发一次。）`.trim();
+                break;
+            }
+            const results: string[] = [];
+            for (const call of toolBlock.calls) {
+                if (interrupted) throw new Error("已停止本轮 Galley 任务");
+                emit("agent_log", { text: `画布工具：${call.name}` });
+                try {
+                    results.push(`- ${call.name} 成功：${truncateResult(await callTool(call.name, call.input))}`);
+                } catch (error) {
+                    // 失败也要回灌：模型据此改参数重试，这是对齐 Codex 的关键一环。
+                    results.push(`- ${call.name} 失败：${errorMessage(error)}`);
+                }
+            }
+            task = [
+                "## 工具执行结果",
+                ...results,
+                "",
+                canvasStateSection(canvasState()),
+                "",
+                "请基于以上真实结果继续完成用户请求：还需要操作就再输出 canvas-tool 代码块，已经完成就直接给出最终回答（不要再输出工具块）。",
+            ].join("\n");
         }
         emit("agent_event", {
             agent: "galley",
@@ -216,22 +274,31 @@ async function lastTurnIndex(sessionId: string) {
     return messages.reduce((max, item) => Math.max(max, Number(item.turnIndex) || 0), 0);
 }
 
-/** 轮询会话直到出现本轮助手回复（turnIndex 超过本轮起点才算新回复）。 */
+/** 轮询会话直到本轮助手回复真正结束（Galley 会给最终回答单独写 finalAnswer 字段）。 */
 async function waitForAnswer(sessionId: string, baseline: number) {
     const deadline = Date.now() + TIMEOUT_MS;
+    let idleText = "";
+    let idleSince = 0;
     while (Date.now() < deadline) {
         if (interrupted) throw new Error("已停止本轮 Galley 任务");
-        const messages = await showMessages(sessionId, 8);
-        const answer = messages
-            .filter((item) => item.role === "agent" && String(item.content || "").trim() && (Number(item.turnIndex) || 0) > baseline)
-            .pop();
-        if (answer?.content) return answer.content;
+        const messages = await showMessages(sessionId, 12);
+        const fresh = messages.filter((item) => item.role === "agent" && (Number(item.turnIndex) || 0) > baseline);
+        // 中间过程消息只有 content/summary，最终回答才会带 finalAnswer —— 用它判断本轮是否收工。
+        const done = fresh.filter((item) => typeof item.finalAnswer === "string" && item.finalAnswer.trim()).pop();
+        if (done?.finalAnswer) return done.finalAnswer.trim();
+        // 兜底：某些模型可能不写 finalAnswer，内容连续一段时间不再变化也认为结束。
+        const tailText = String(fresh.pop()?.content || "").replace(/<summary>[\s\S]*?<\/summary>/gi, "").trim();
+        if (tailText && tailText === idleText && Date.now() - idleSince > IDLE_TIMEOUT_MS) return tailText;
+        if (tailText && tailText !== idleText) {
+            idleText = tailText;
+            idleSince = Date.now();
+        }
         await new Promise((resolve) => setTimeout(resolve, POLL_INTERVAL_MS));
     }
     throw new Error("Galley 会话超时未返回结果");
 }
 
-type GalleyMessage = { id?: string; role?: string; content?: string; turnIndex?: number };
+type GalleyMessage = { id?: string; role?: string; content?: string; finalAnswer?: string; summary?: string; turnIndex?: number };
 
 /** 读取会话尾部若干条消息；以 NDJSON 逐行返回。 */
 async function showMessages(sessionId: string, tail: number): Promise<GalleyMessage[]> {

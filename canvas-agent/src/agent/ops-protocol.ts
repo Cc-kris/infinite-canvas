@@ -53,6 +53,67 @@ export const CANVAS_OPS_PROTOCOL = [
     "4. 不需要改动画布时不要输出该代码块。",
 ].join("\n");
 
+/**
+ * 0.28.6: 桥接运行时（Galley / Claude）没有 MCP，只能靠文本传递工具调用。
+ * 但 canvas-agent 侧已经具备完整工具执行能力（session.callTool 覆盖全部工具名），
+ * 所以这里改成「工具回环」协议：模型在回答里写工具块 → bridge 立即执行 →
+ * 结果连同最新画布快照回灌下一轮，语义上等价于 Codex 的 MCP 往返调用。
+ */
+export const CANVAS_TOOL_PROTOCOL = [
+    "",
+    "## 画布工具调用协议（重要）",
+    "你无法直接调用 MCP，但可以像调用工具一样操作画布：在回答里写一个 ```canvas-tool 代码块，内容是 JSON 数组，每项 {\"name\":\"工具名\",\"input\":{...}}；Canvas Agent 会立刻执行，并把结果与最新的画布快照作为下一条消息回给你，你可以据此继续。",
+    "可用工具（与 Codex 完全相同的名字与参数）：",
+    "- canvas_get_state {}：读当前画布的节点/连线/选区/视口（快照可能过期，需要准确 id 或确认结果时先调它）。",
+    "- canvas_get_selection {}：读选区；canvas_export_snapshot {}：导出完整快照。",
+    "- canvas_create_text_node {text,title?,x?,y?} / canvas_create_text_nodes {items:[{text,title?}],x?,y?,gap?,direction?}：建文本节点。",
+    "- canvas_create_generation_flow {prompt,mode?:text|image|video|audio,referenceNodeIds?,autoRun?,...生成参数}：一步建「提示词文本 + 配置节点 + 连线」。",
+    "- canvas_generate_text / canvas_generate_image / canvas_generate_video / canvas_generate_audio {prompt,referenceNodeIds?,...生成参数}：建流程并立即触发。",
+    "- canvas_create_config_node {prompt?,mode?,autoRun?,...}：只建配置节点；canvas_run_generation {nodeId,mode?,prompt?}：跑某配置节点。",
+    "- canvas_create_attachment_nodes {attachmentIds:[...],x?,y?,gap?,direction?}：把本轮用户上传的图片落成图片节点，返回节点 id（可作参考图）。",
+    "- canvas_update_node {id,patch?,metadata?} / canvas_update_node_text {id,text,title?} / canvas_move_nodes {items:[{id,x?,y?,dx?,dy?}]} / canvas_resize_node {id,width,height} / canvas_delete_nodes {ids:[...]}。",
+    "- canvas_connect_nodes {connections:[{fromNodeId,toNodeId}]} / canvas_select_nodes {ids:[...]} / canvas_set_viewport {viewport:{x,y,k}}。",
+    "- canvas_apply_ops {ops:[...]}：批量原子操作（add_node/update_node/delete_node/delete_connections/connect_nodes/set_viewport/select_nodes/run_generation）。",
+    "- canvas_list_projects {keyword?,page?,pageSize?}：列画布；site_navigate {path}：跳转页面。",
+    "- generation_get_status {scope?,taskId?,nodeIds?,limit?}：查询生成进度；prompts_search / assets_list / assets_add：提示词库与素材库。",
+    "规则：",
+    "1. 工具块只写 JSON，不要写注释；一次可多项，按数组顺序执行。",
+    "2. 需要精确实时状态（例如确认节点 id、看生成是否完成）就调 canvas_get_state / generation_get_status，不要凭记忆编 id。",
+    "3. 生成是异步的：调用后只能说「已提交生成」，不要说「已生成」。",
+    "4. 全部完成后直接给出最终回答，不要再输出工具块；每轮最多回灌有限次数。",
+    "5. 不需要工具时，用普通文字回答即可（也兼容一次性 ```canvas-ops 批量操作块，但没有执行结果回传）。",
+    "示例——用户说「在画布上加一个写 hello 的文本节点」时，你的回答应该是：",
+    "```canvas-tool",
+    '[{"name":"canvas_create_text_node","input":{"text":"hello","title":"hello","x":400,"y":0}}]',
+    "```",
+].join("\n");
+
+export type CanvasToolCall = { name: string; input: Record<string, unknown> };
+
+/** 从回答里拆出 ```canvas-tool 代码块（支持单项、数组、{tool,args} 写法）。 */
+export function extractCanvasToolCalls(text: string): { clean: string; calls: CanvasToolCall[] } {
+    const calls: CanvasToolCall[] = [];
+    const clean = text.replace(/```(?:json\s*)?canvas[-_]tool\s*([\s\S]*?)```/g, (_match, body: string) => {
+        let parsed: unknown;
+        try {
+            parsed = JSON.parse(body.trim());
+        } catch {
+            return _match;
+        }
+        const items = Array.isArray(parsed) ? parsed : [parsed];
+        for (const item of items) {
+            if (!item || typeof item !== "object") continue;
+            const record = item as Record<string, unknown>;
+            const name = String(record.name || record.tool || "").trim();
+            if (!name) continue;
+            const input = record.input ?? record.args ?? record.arguments ?? {};
+            calls.push({ name, input: input && typeof input === "object" ? input as Record<string, unknown> : {} });
+        }
+        return "";
+    });
+    return { clean: clean.replace(/<next-suggestion>[\s\S]*?<\/next-suggestion>/gi, "").trim(), calls };
+}
+
 /** 别名输入是否为已知的工具名。 */
 function aliasToolName(type: string) {
     return TOOL_ALIASES[type];
