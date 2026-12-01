@@ -15,10 +15,7 @@ import type { AgentEmit } from "./types.js";
 function galleyBin() {
     return process.env.GALLEY_BIN || resolveCommand("galley");
 }
-const POLL_INTERVAL_MS = 1500;
 const TIMEOUT_MS = Number(process.env.GALLEY_TURN_TIMEOUT_MS) || 15 * 60 * 1000;
-/** 没有 finalAnswer 时（少数模型），内容静止这么久才认作回合结束。 */
-const IDLE_TIMEOUT_MS = 60 * 1000;
 
 /** 当前 Galley 会话 id：同一画布对话复用，才能像 Codex 那样保持上下文。 */
 let currentSessionId = "";
@@ -28,6 +25,22 @@ let currentSessionModel = "";
 let interrupted = false;
 /** 已下发给当前会话的思考强度；同一档位不重复发 slash 指令，避免污染会话记录。 */
 let currentSessionEffort = "";
+
+/**
+ * Galley 会把上游失败（400 invalid_request / 429 等）当成一条助手答复写进会话。
+ * 一旦它留在历史里，之后每次请求都要把它重新序列化发给上游，于是同一会话会连续失败、
+ * 报错里的 column 还会随错误文本一起增长（实测每次 +304 字符）。
+ * 所以这种答复既不能当结果用，也不能留在上下文里：丢弃会话，用干净会话重试。
+ */
+const MAX_UPSTREAM_RETRIES = 2;
+const UPSTREAM_ERROR_ANSWER = /^\s*!!!Error:/;
+
+function isUpstreamErrorAnswer(text: string) {
+    return UPSTREAM_ERROR_ANSWER.test(text);
+}
+
+/** 测试用：判定一条助手答复是否其实是 Galley 转述的上游失败。 */
+export const __testing = { isUpstreamErrorAnswer };
 
 /** 断开/重置会话时清空 Galley 会话上下文。 */
 export function resetGalleySession() {
@@ -92,8 +105,22 @@ export async function runGalleyTurn({ prompt, emit, callTool, model, effort, can
         ].filter(Boolean).join("\n");
         let answer = "";
         for (let round = 0; round <= MAX_TOOL_ROUNDS; round += 1) {
-            const { sessionId, baseline } = await dispatch(task, model, effort, emit);
-            const text = await waitForAnswer(sessionId, baseline);
+            let text = "";
+            for (let attempt = 0; ; attempt += 1) {
+                const { sessionId, baseline } = await dispatch(task, model, effort, emit);
+                try {
+                    text = await waitForAnswer(sessionId, baseline);
+                    break;
+                } catch (error) {
+                    if (!(error instanceof UpstreamErrorAnswer)) throw error;
+                    // 上游失败已被 stop 打断：这条会话的历史脏了，再发只会继续 400，必须换新会话。
+                    resetGalleySession();
+                    const detail = errorMessage(error).replace(/^!!!Error:\s*/, "").slice(0, 300);
+                    emit("agent_log", { text: `Galley 上游拒绝本轮请求，已换新会话重试（第 ${attempt + 1} 次）：${detail}` });
+                    if (attempt >= MAX_UPSTREAM_RETRIES) throw new Error(detail);
+                    await new Promise((resolve) => setTimeout(resolve, 1200 * (attempt + 1)));
+                }
+            }
             const toolBlock = extractCanvasToolCalls(text);
             const { clean, ops: rawOps } = extractOps(toolBlock.clean);
             let answerText = clean;
@@ -274,26 +301,76 @@ async function lastTurnIndex(sessionId: string) {
     return messages.reduce((max, item) => Math.max(max, Number(item.turnIndex) || 0), 0);
 }
 
-/** 轮询会话直到本轮助手回复真正结束（Galley 会给最终回答单独写 finalAnswer 字段）。 */
+/**
+ * 等本轮助手回复真正结束。
+ *
+ * 三个实测约束（2026-12-01，隔离实例）：
+ * 1. 不能靠轮询 finalAnswer：Galley 给每条中间消息都写了 finalAnswer（turnIndex 0 的
+ *    「我先读取保存下来的提示词文件。」也带），第一句过程话就会被当成结果，真正的
+ *    canvas-tool 答复被丢掉。只有 live.openRun/agentRunning 都为 false 才算结束。
+ * 2. 上游 400 会被写成一条助手答复，而 Galley 自己会拿着这份脏历史一直重试，
+ *    run 永不结束（实测连试 4 次，报错 column 每次 +304）。所以一旦看到这类答复，
+ *    必须主动 `session stop` 打断，再抛弃该会话重来。
+ * 3. 因此用固定短切片反复等：切片内既可能结束，也可能暴露上游错误。
+ */
+class UpstreamErrorAnswer extends Error {}
+
+const WAIT_SLICE_SECONDS = 12;
+
 async function waitForAnswer(sessionId: string, baseline: number) {
     const deadline = Date.now() + TIMEOUT_MS;
-    let idleText = "";
-    let idleSince = 0;
     while (Date.now() < deadline) {
         if (interrupted) throw new Error("已停止本轮 Galley 任务");
-        const messages = await showMessages(sessionId, 12);
-        const fresh = messages.filter((item) => item.role === "agent" && (Number(item.turnIndex) || 0) > baseline);
-        // 中间过程消息只有 content/summary，最终回答才会带 finalAnswer —— 用它判断本轮是否收工。
-        const done = fresh.filter((item) => typeof item.finalAnswer === "string" && item.finalAnswer.trim()).pop();
-        if (done?.finalAnswer) return done.finalAnswer.trim();
-        // 兜底：某些模型可能不写 finalAnswer，内容连续一段时间不再变化也认为结束。
-        const tailText = String(fresh.pop()?.content || "").replace(/<summary>[\s\S]*?<\/summary>/gi, "").trim();
-        if (tailText && tailText === idleText && Date.now() - idleSince > IDLE_TIMEOUT_MS) return tailText;
-        if (tailText && tailText !== idleText) {
-            idleText = tailText;
-            idleSince = Date.now();
+        const output = await runCli([
+            "session",
+            "wait",
+            sessionId,
+            "--until-idle",
+            "--after-turn",
+            String(baseline + 1),
+            "--timeout",
+            String(WAIT_SLICE_SECONDS),
+            "--poll",
+            "1",
+            "--tail",
+            "12",
+        ]);
+        const rows = output
+            .split(/\r?\n/)
+            .filter(Boolean)
+            .flatMap((line) => {
+                try {
+                    return [
+                        JSON.parse(line) as {
+                            phase?: string;
+                            status?: string;
+                            reason?: string;
+                            messages?: GalleyMessage[];
+                        },
+                    ];
+                } catch {
+                    return [];
+                }
+            });
+        const finalRow = rows.filter((row) => Array.isArray(row.messages)).pop();
+        const fresh = (finalRow?.messages || []).filter(
+            (item) => item.role === "agent" && (Number(item.turnIndex) || 0) >= baseline + 1,
+        );
+        const broken = fresh.find((item) => isUpstreamErrorAnswer(String(item.content || item.finalAnswer || "")));
+        if (broken) {
+            // 停止是为了不让 Galley 继续拿脏历史重试（否则这一轮永远不结束）。
+            await runCli(["session", "stop", sessionId]).catch(() => undefined);
+            throw new UpstreamErrorAnswer(String(broken.content || broken.finalAnswer || "").trim());
         }
-        await new Promise((resolve) => setTimeout(resolve, POLL_INTERVAL_MS));
+        // 只有 status === "completed" 才是真结束；切片超时的 final 行是 status="timed_out"，
+        // 若只看「有 status」就会把还在跑的运行当成结束（实测踩过）。
+        if (rows.some((row) => row.phase === "final" && row.status === "completed")) {
+            const last = fresh.pop();
+            const answer = String(last?.finalAnswer || last?.content || "").trim();
+            if (!answer) throw new Error("Galley 会话已结束但没有返回内容");
+            return answer;
+        }
+        // 切片超时：run 还在跑，继续等。
     }
     throw new Error("Galley 会话超时未返回结果");
 }
