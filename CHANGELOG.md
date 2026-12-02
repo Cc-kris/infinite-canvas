@@ -1,13 +1,14 @@
 # CHANGELOG
 
-## v0.28.5 - 2026-11-30
+## v0.28.4 - 2026-12-02
 
+### Agent 干活：生成没反应 / 读不到画布 / 画布操作被静默丢弃
 + [修复] Agent 点了生成却什么都没发生：`run_generation` 走到 `handleGenerateNode` 时，缺 API Key / 节点不存在 / 提示词为空都只是静默 `return`，Agent 和用户都以为画布在跑。现在生成前有一段共用校验 `checkGenerationReady`（界面按钮、Agent 走同一套判断），失败原因以异常抛回 Agent（画布操作整批拒绝并回传原因），界面同时弹 toast、配置问题还会顺手拉起渠道面板。
 + [修复] 接 Galley / Claude 后 Agent 读不到画布：这两个运行时没有画布 MCP 工具，只能靠 prompt 里塞快照，而 `runGalleyTurn` 之前完全没拿到画布。现在 `/agent/galley/turn` 把 `session.canvasStateSummary()`（压缩后的画布标题与节点 id/类型/提示词）注入任务文本，Agent 才知道往哪个 nodeId 写；没有连接画布时会明确写「当前没有已连接画布」。
 + [修复] Agent 输出的画布操作被画布静默拒绝：协议里教的 `add_text_nodes` / `create_generation_flow` 是 MCP 工具名，不是 `canvas_apply_ops` 的原子操作，`zod` 一校验就整批丢弃。现在协议改为按 `canvasOpSchema` 的 8 种原子操作描述（`src/agent/ops-protocol.ts`），旧工具名仍兼容——先经 `buildCanvasToolRequest` 归一化成原子操作再下发；未知类型直接报错，画布拒绝时回答里追加「画布操作未执行：…」，不再让用户以为改成功了。
 + [验证] 新增 `ops-protocol.test.ts`（别名展开、未知类型抛错、快照文案）与 session 集成用例（桥接读到画布摘要、旧工具名可写画布），并用假 `galley` CLI 跑了一轮端到端：任务文本带画布标题与 `text-1`，回答里的旧别名 ops 展开成 7 条原子操作（`add_node`×4、`connect_nodes`×2、`select_nodes`）。canvas-agent `npm test` 146 条全绿、`tsc` 构建通过；web `tsc --noEmit` 与 `vite build` 通过。
 
-## v0.28.4 - 2026-11-29
+### 运行时切换：连上 Galley 一直转圈 / 思考强度只有一个「中」
 
 + [修复] 连上 Galley / Claude 后连接面板一直停在「初始化」、提问没人接：换运行时分支持只重置了状态，没把新运行时的会话 id 激活，网页端拿到的仍是上一个运行时的 `threadId`。现在切到 bridge 运行时显式 `session.activateConversation(next)`；切回 Codex 按需求不恢复旧对话，清空并准备一条全新草稿线程（`emptyThread` + `draftThread`）。
 + [修复] 思考强度只剩一个「中」：Galley 的模型列表里 `supportedReasoningEfforts` 恒为 `[]`，Claude 又硬编码 `low/medium/high`。现在 Galley 按 GA 会话层真实档位返回 `minimal/low/medium/high/xhigh`（`GALLEY_EFFORT_LEVELS`，不含 GA 不认识的 `max`），Claude 用非法值探针让 CLI 自己吐出合法枚举（`low/medium/high/xhigh/max`，失败退回兜底，缓存 10 分钟）。
