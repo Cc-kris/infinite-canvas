@@ -1,4 +1,5 @@
 import { buildCanvasToolRequest } from "../canvas/operations.js";
+import { normalizeCanvasOpType } from "../canvas/schemas.js";
 import type { CanvasSnapshot } from "../canvas/types.js";
 
 /**
@@ -133,6 +134,13 @@ export function normalizeCanvasOps(items: unknown[], state: CanvasSnapshot | nul
         const type = String(record.type || "");
         if ((CANONICAL_OP_TYPES as readonly string[]).includes(type)) {
             ops.push(record);
+            continue;
+        }
+        // 模型常见写法差异（addNode / ADD_NODE / add-node / addnode）先归一到规范类型，
+        // 避免仅仅因为大小写或分隔符不同就整批被拒。
+        const normalizedType = normalizeCanvasOpType(type);
+        if (typeof normalizedType === "string" && (CANONICAL_OP_TYPES as readonly string[]).includes(normalizedType)) {
+            ops.push({ ...record, type: normalizedType });
             continue;
         }
         const tool = aliasToolName(type);

@@ -45,7 +45,34 @@ export const toolNames = [
 ] as const;
 export type ToolName = (typeof toolNames)[number];
 
-export const canvasOpSchema = z.discriminatedUnion("type", [
+const canvasOpTypes = ["add_node", "update_node", "delete_node", "delete_connections", "connect_nodes", "set_viewport", "select_nodes", "run_generation"] as const;
+
+/** 模型常见的大小写/别名写法 → 规范 op 类型。 */
+const canvasOpTypeAliases: Record<string, (typeof canvasOpTypes)[number]> = {
+    addnode: "add_node", createnode: "add_node", insertnode: "add_node", newnode: "add_node", appendnode: "add_node",
+    updatenode: "update_node", modifynode: "update_node", editnode: "update_node", patchnode: "update_node", movenode: "update_node",
+    deletenode: "delete_node", deletenodes: "delete_node", removenode: "delete_node", removenodes: "delete_node",
+    deleteconnections: "delete_connections", removeconnections: "delete_connections", disconnectnodes: "delete_connections", disconnect: "delete_connections",
+    connectnodes: "connect_nodes", addconnection: "connect_nodes", connect: "connect_nodes",
+    setviewport: "set_viewport", setview: "set_viewport",
+    selectnodes: "select_nodes", select: "select_nodes",
+    rungeneration: "run_generation",
+};
+
+/**
+ * 把模型给的 op 类型写法归一到规范值。
+ * 归一只处理「写法差异」（大小写/驼峰/连字符/常见别名），不猜语义；
+ * 认不出来的原样返回，仍由 schema 报错，避免悄悄执行错操作。
+ */
+export function normalizeCanvasOpType(value: unknown): unknown {
+    if (typeof value !== "string") return value;
+    const trimmed = value.trim();
+    if ((canvasOpTypes as readonly string[]).includes(trimmed)) return trimmed;
+    const key = trimmed.toLowerCase().replace(/[^a-z0-9]/g, "");
+    return canvasOpTypeAliases[key] ?? value;
+}
+
+const canvasOpUnion = z.discriminatedUnion("type", [
     z.object({ type: z.literal("add_node"), nodeType: nodeTypeSchema.optional(), id: z.string().optional(), title: z.string().optional(), x: z.number().optional(), y: z.number().optional(), width: z.number().optional(), height: z.number().optional(), position: positionSchema.optional(), metadata: recordSchema.optional() }).passthrough(),
     z.object({ type: z.literal("update_node"), id: z.string(), patch: recordSchema.optional(), metadata: recordSchema.optional() }).passthrough(),
     z.object({ type: z.literal("delete_node"), id: z.string().optional(), ids: z.array(z.string()).optional() }).passthrough(),
@@ -55,6 +82,16 @@ export const canvasOpSchema = z.discriminatedUnion("type", [
     z.object({ type: z.literal("select_nodes"), ids: z.array(z.string()) }).passthrough(),
     z.object({ type: z.literal("run_generation"), nodeId: z.string(), mode: generationModeSchema.optional(), prompt: z.string().optional() }).passthrough(),
 ]);
+
+/**
+ * 对外的 op schema：先归一化 type 的写法，再走严格枚举校验。
+ * 归一化只兜写法差异，认不出的类型仍会被拒——整批 ops 不会因为一个拼写错误被全部丢弃。
+ */
+export const canvasOpSchema = z.preprocess((value) => {
+    if (!value || typeof value !== "object" || Array.isArray(value)) return value;
+    const op = value as Record<string, unknown>;
+    return { ...op, type: normalizeCanvasOpType(op.type) };
+}, canvasOpUnion);
 
 const textNodeSchema = z.object({
     text: z.string(),
