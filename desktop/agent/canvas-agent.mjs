@@ -1802,7 +1802,7 @@ var require_utf32 = __commonJS({
     }
     Utf32Encoder.prototype.write = function(str2) {
       var src = Buffer2.from(str2, "ucs2");
-      var dst = Buffer2.alloc(src.length * 2 + 4);
+      var dst = Buffer2.alloc(src.length * 2);
       var write32 = this.isLE ? dst.writeUInt32LE : dst.writeUInt32BE;
       var offset = 0;
       for (var i = 0; i < src.length; i += 2) {
@@ -1869,9 +1869,9 @@ var require_utf32 = __commonJS({
         }
         if (overflow.length === 4) {
           if (isLE) {
-            codepoint = overflow[0] | overflow[1] << 8 | overflow[2] << 16 | overflow[3] << 24;
+            codepoint = overflow[i] | overflow[i + 1] << 8 | overflow[i + 2] << 16 | overflow[i + 3] << 24;
           } else {
-            codepoint = overflow[3] | overflow[2] << 8 | overflow[1] << 16 | overflow[0] << 24;
+            codepoint = overflow[i + 3] | overflow[i + 2] << 8 | overflow[i + 1] << 16 | overflow[i] << 24;
           }
           overflow.length = 0;
           offset = _writeCodepoint(dst, offset, codepoint, badChar);
@@ -1906,11 +1906,7 @@ var require_utf32 = __commonJS({
       return offset;
     }
     Utf32Decoder.prototype.end = function() {
-      if (this.overflow.length === 0) {
-        return;
-      }
       this.overflow.length = 0;
-      return String.fromCharCode(this.badChar);
     };
     exports2.utf32 = Utf32AutoCodec;
     exports2.ucs4 = "utf32";
@@ -2535,8 +2531,6 @@ var require_sbcs_data = __commonJS({
       elot928: "iso88597",
       hebrew: "iso88598",
       hebrew8: "iso88598",
-      iso88598i: "iso88598",
-      iso88598e: "iso88598",
       turkish: "iso88599",
       turkish8: "iso88599",
       thai: "iso885911",
@@ -5677,17 +5671,14 @@ var require_dist = __commonJS({
       return result;
     }
     function parse4(header, options2) {
-      const stopChar = options2?.comma === true ? COMMA : 65536;
       const len = header.length;
-      let index = skipOWS(header, options2?.start ?? 0, len);
+      let index = skipOWS(header, 0, len);
       const valueStart = index;
-      index = skipValue(header, index, len, stopChar);
+      index = skipValue(header, index, len);
       const valueEnd = trailingOWS(header, valueStart, index);
       const type = header.slice(valueStart, valueEnd).toLowerCase();
-      if (options2?.parameters === false) {
-        return { type, index, parameters: new NullObject() };
-      }
-      return parseParameters(header, type, index, len, stopChar);
+      const parameters = options2?.parameters === false ? new NullObject() : parseParameters(header, index, len);
+      return { type, parameters };
     }
     var SP = 32;
     var HTAB = 9;
@@ -5695,18 +5686,13 @@ var require_dist = __commonJS({
     var EQ = 61;
     var DQUOTE = 34;
     var BSLASH = 92;
-    var COMMA = 44;
-    function parseParameters(header, type, index, len, stopChar) {
+    function parseParameters(header, index, len) {
       const parameters = new NullObject();
       parameter: while (index < len) {
-        if (header.charCodeAt(index) === stopChar)
-          break;
         index = skipOWS(header, index + 1, len);
         const keyStart = index;
         while (index < len) {
           const code = header.charCodeAt(index);
-          if (code === stopChar)
-            break parameter;
           if (code === SEMI)
             continue parameter;
           if (code === EQ) {
@@ -5719,7 +5705,7 @@ var require_dist = __commonJS({
               while (index < len) {
                 const code2 = header.charCodeAt(index++);
                 if (code2 === DQUOTE) {
-                  index = skipValue(header, index, len, stopChar);
+                  index = skipValue(header, index, len);
                   if (parameters[key] === void 0)
                     parameters[key] = value;
                   break;
@@ -5733,7 +5719,7 @@ var require_dist = __commonJS({
               continue parameter;
             }
             const valueStart = index;
-            index = skipValue(header, index, len, stopChar);
+            index = skipValue(header, index, len);
             if (parameters[key] === void 0) {
               const valueEnd = trailingOWS(header, valueStart, index);
               parameters[key] = header.slice(valueStart, valueEnd);
@@ -5743,12 +5729,12 @@ var require_dist = __commonJS({
           index++;
         }
       }
-      return { type, index, parameters };
+      return parameters;
     }
-    function skipValue(str2, index, len, stopChar) {
+    function skipValue(str2, index, len) {
       while (index < len) {
-        const code = str2.charCodeAt(index);
-        if (code === SEMI || code === stopChar)
+        const char = str2.charCodeAt(index);
+        if (char === SEMI)
           break;
         index++;
       }
@@ -15238,11 +15224,11 @@ var require_mime_types = __commonJS({
       }
       return exts[0];
     }
-    function lookup(path10) {
-      if (!path10 || typeof path10 !== "string") {
+    function lookup(path11) {
+      if (!path11 || typeof path11 !== "string") {
         return false;
       }
-      var extension2 = extname("x." + path10).toLowerCase().slice(1);
+      var extension2 = extname("x." + path11).toLowerCase().slice(1);
       if (!extension2) {
         return false;
       }
@@ -15320,12 +15306,18 @@ var require_media_typer = __commonJS({
       return string3;
     }
     function test(string3) {
+      if (!string3) {
+        throw new TypeError("argument string is required");
+      }
       if (typeof string3 !== "string") {
         throw new TypeError("argument string is required to be a string");
       }
       return TYPE_REGEXP.test(string3.toLowerCase());
     }
     function parse4(string3) {
+      if (!string3) {
+        throw new TypeError("argument string is required");
+      }
       if (typeof string3 !== "string") {
         throw new TypeError("argument string is required to be a string");
       }
@@ -15442,141 +15434,106 @@ var require_type_is = __commonJS({
   }
 });
 
-// ../canvas-agent/node_modules/body-parser/node_modules/content-type/dist/index.js
-var require_dist2 = __commonJS({
-  "../canvas-agent/node_modules/body-parser/node_modules/content-type/dist/index.js"(exports2) {
+// ../canvas-agent/node_modules/content-type/index.js
+var require_content_type = __commonJS({
+  "../canvas-agent/node_modules/content-type/index.js"(exports2) {
     "use strict";
-    Object.defineProperty(exports2, "__esModule", { value: true });
+    var PARAM_REGEXP = /; *([!#$%&'*+.^_`|~0-9A-Za-z-]+) *= *("(?:[\u000b\u0020\u0021\u0023-\u005b\u005d-\u007e\u0080-\u00ff]|\\[\u000b\u0020-\u00ff])*"|[!#$%&'*+.^_`|~0-9A-Za-z-]+) */g;
+    var TEXT_REGEXP = /^[\u000b\u0020-\u007e\u0080-\u00ff]+$/;
+    var TOKEN_REGEXP = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/;
+    var QESC_REGEXP = /\\([\u000b\u0020-\u00ff])/g;
+    var QUOTE_REGEXP = /([\\"])/g;
+    var TYPE_REGEXP = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+\/[!#$%&'*+.^_`|~0-9A-Za-z-]+$/;
     exports2.format = format2;
     exports2.parse = parse4;
-    var TEXT_REGEXP = /^[\u0009\u0020-\u007e\u0080-\u00ff]*$/;
-    var TOKEN_REGEXP = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/;
-    var QUOTE_REGEXP = /[\\"]/g;
-    var TYPE_REGEXP = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+\/[!#$%&'*+.^_`|~0-9A-Za-z-]+$/;
-    var NullObject = /* @__PURE__ */ (() => {
-      const C = function() {
-      };
-      C.prototype = /* @__PURE__ */ Object.create(null);
-      return C;
-    })();
     function format2(obj) {
-      const { type, parameters } = obj;
+      if (!obj || typeof obj !== "object") {
+        throw new TypeError("argument obj is required");
+      }
+      var parameters = obj.parameters;
+      var type = obj.type;
       if (!type || !TYPE_REGEXP.test(type)) {
-        throw new TypeError(`Invalid type: ${type}`);
+        throw new TypeError("invalid type");
       }
-      let result = type;
-      if (parameters) {
-        for (const param of Object.keys(parameters)) {
+      var string3 = type;
+      if (parameters && typeof parameters === "object") {
+        var param;
+        var params = Object.keys(parameters).sort();
+        for (var i = 0; i < params.length; i++) {
+          param = params[i];
           if (!TOKEN_REGEXP.test(param)) {
-            throw new TypeError(`Invalid parameter name: ${param}`);
+            throw new TypeError("invalid parameter name");
           }
-          result += `; ${param}=${qstring(parameters[param])}`;
+          string3 += "; " + param + "=" + qstring(parameters[param]);
         }
       }
-      return result;
+      return string3;
     }
-    function parse4(header, options2) {
-      const stopChar = options2?.comma === true ? COMMA : 65536;
-      const len = header.length;
-      let index = skipOWS(header, options2?.start ?? 0, len);
-      const valueStart = index;
-      index = skipValue(header, index, len, stopChar);
-      const valueEnd = trailingOWS(header, valueStart, index);
-      const type = header.slice(valueStart, valueEnd).toLowerCase();
-      if (options2?.parameters === false) {
-        return { type, index, parameters: new NullObject() };
+    function parse4(string3) {
+      if (!string3) {
+        throw new TypeError("argument string is required");
       }
-      return parseParameters(header, type, index, len, stopChar);
-    }
-    var SP = 32;
-    var HTAB = 9;
-    var SEMI = 59;
-    var EQ = 61;
-    var DQUOTE = 34;
-    var BSLASH = 92;
-    var COMMA = 44;
-    function parseParameters(header, type, index, len, stopChar) {
-      const parameters = new NullObject();
-      parameter: while (index < len) {
-        if (header.charCodeAt(index) === stopChar)
-          break;
-        index = skipOWS(header, index + 1, len);
-        const keyStart = index;
-        while (index < len) {
-          const code = header.charCodeAt(index);
-          if (code === stopChar)
-            break parameter;
-          if (code === SEMI)
-            continue parameter;
-          if (code === EQ) {
-            const keyEnd = trailingOWS(header, keyStart, index);
-            const key = header.slice(keyStart, keyEnd).toLowerCase();
-            index = skipOWS(header, index + 1, len);
-            if (index < len && header.charCodeAt(index) === DQUOTE) {
-              index++;
-              let value = "";
-              while (index < len) {
-                const code2 = header.charCodeAt(index++);
-                if (code2 === DQUOTE) {
-                  index = skipValue(header, index, len, stopChar);
-                  if (parameters[key] === void 0)
-                    parameters[key] = value;
-                  break;
-                }
-                if (code2 === BSLASH && index < len) {
-                  value += header[index++];
-                  continue;
-                }
-                value += String.fromCharCode(code2);
-              }
-              continue parameter;
-            }
-            const valueStart = index;
-            index = skipValue(header, index, len, stopChar);
-            if (parameters[key] === void 0) {
-              const valueEnd = trailingOWS(header, valueStart, index);
-              parameters[key] = header.slice(valueStart, valueEnd);
-            }
-            continue parameter;
+      var header = typeof string3 === "object" ? getcontenttype(string3) : string3;
+      if (typeof header !== "string") {
+        throw new TypeError("argument string is required to be a string");
+      }
+      var index = header.indexOf(";");
+      var type = index !== -1 ? header.slice(0, index).trim() : header.trim();
+      if (!TYPE_REGEXP.test(type)) {
+        throw new TypeError("invalid media type");
+      }
+      var obj = new ContentType(type.toLowerCase());
+      if (index !== -1) {
+        var key;
+        var match;
+        var value;
+        PARAM_REGEXP.lastIndex = index;
+        while (match = PARAM_REGEXP.exec(header)) {
+          if (match.index !== index) {
+            throw new TypeError("invalid parameter format");
           }
-          index++;
+          index += match[0].length;
+          key = match[1].toLowerCase();
+          value = match[2];
+          if (value.charCodeAt(0) === 34) {
+            value = value.slice(1, -1);
+            if (value.indexOf("\\") !== -1) {
+              value = value.replace(QESC_REGEXP, "$1");
+            }
+          }
+          obj.parameters[key] = value;
+        }
+        if (index !== header.length) {
+          throw new TypeError("invalid parameter format");
         }
       }
-      return { type, index, parameters };
+      return obj;
     }
-    function skipValue(str2, index, len, stopChar) {
-      while (index < len) {
-        const code = str2.charCodeAt(index);
-        if (code === SEMI || code === stopChar)
-          break;
-        index++;
+    function getcontenttype(obj) {
+      var header;
+      if (typeof obj.getHeader === "function") {
+        header = obj.getHeader("content-type");
+      } else if (typeof obj.headers === "object") {
+        header = obj.headers && obj.headers["content-type"];
       }
-      return index;
-    }
-    function skipOWS(header, index, len) {
-      while (index < len) {
-        const char = header.charCodeAt(index);
-        if (char !== SP && char !== HTAB)
-          break;
-        index++;
+      if (typeof header !== "string") {
+        throw new TypeError("content-type header is missing from object");
       }
-      return index;
+      return header;
     }
-    function trailingOWS(header, start, end) {
-      while (end > start) {
-        const char = header.charCodeAt(end - 1);
-        if (char !== SP && char !== HTAB)
-          break;
-        end--;
-      }
-      return end;
-    }
-    function qstring(str2) {
-      if (TOKEN_REGEXP.test(str2))
+    function qstring(val) {
+      var str2 = String(val);
+      if (TOKEN_REGEXP.test(str2)) {
         return str2;
-      if (TEXT_REGEXP.test(str2))
-        return `"${str2.replace(QUOTE_REGEXP, "\\$&")}"`;
-      throw new TypeError(`Invalid parameter value: ${str2}`);
+      }
+      if (str2.length > 0 && !TEXT_REGEXP.test(str2)) {
+        throw new TypeError("invalid parameter value");
+      }
+      return '"' + str2.replace(QUOTE_REGEXP, "\\$1") + '"';
+    }
+    function ContentType(type) {
+      this.parameters = /* @__PURE__ */ Object.create(null);
+      this.type = type;
     }
   }
 });
@@ -15586,7 +15543,7 @@ var require_utils = __commonJS({
   "../canvas-agent/node_modules/body-parser/lib/utils.js"(exports2, module2) {
     "use strict";
     var bytes = require_bytes();
-    var contentType = require_dist2();
+    var contentType = require_content_type();
     var typeis = require_type_is();
     module2.exports = {
       getCharset,
@@ -15594,9 +15551,11 @@ var require_utils = __commonJS({
       passthrough
     };
     function getCharset(req) {
-      const header = req.headers["content-type"];
-      if (!header) return void 0;
-      return contentType.parse(header).parameters.charset?.toLowerCase();
+      try {
+        return (contentType.parse(req).parameters.charset || "").toLowerCase();
+      } catch {
+        return void 0;
+      }
     }
     function typeChecker(type) {
       return function checkType(req) {
@@ -15607,18 +15566,15 @@ var require_utils = __commonJS({
       if (!defaultType) {
         throw new TypeError("defaultType must be provided");
       }
-      const inflate = options2?.inflate !== false;
-      const limit = typeof options2?.limit === "undefined" || options2?.limit === null ? 102400 : bytes.parse(options2.limit);
-      const type = options2?.type || defaultType;
-      const verify = options2?.verify || false;
-      const defaultCharset = options2?.defaultCharset || "utf-8";
-      if (limit === null) {
-        throw new TypeError(`option limit "${String(options2.limit)}" is invalid`);
-      }
+      var inflate = options2?.inflate !== false;
+      var limit = typeof options2?.limit !== "number" ? bytes.parse(options2?.limit || "100kb") : options2?.limit;
+      var type = options2?.type || defaultType;
+      var verify = options2?.verify || false;
+      var defaultCharset = options2?.defaultCharset || "utf-8";
       if (verify !== false && typeof verify !== "function") {
         throw new TypeError("option verify must be function");
       }
-      const shouldParse = typeof type !== "function" ? typeChecker(type) : type;
+      var shouldParse = typeof type !== "function" ? typeChecker(type) : type;
       return {
         inflate,
         limit,
@@ -15665,7 +15621,7 @@ var require_read = __commonJS({
         next();
         return;
       }
-      let encoding = null;
+      var encoding = null;
       if (options2?.skipCharset !== true) {
         encoding = getCharset(req) || options2.defaultCharset;
         if (!!options2?.isValidCharset && !options2.isValidCharset(encoding)) {
@@ -15677,10 +15633,10 @@ var require_read = __commonJS({
           return;
         }
       }
-      let length;
-      const opts = options2;
-      let stream;
-      const verify = opts.verify;
+      var length;
+      var opts = options2;
+      var stream;
+      var verify = opts.verify;
       try {
         stream = contentstream(req, debug, opts.inflate);
         length = stream.length;
@@ -15699,7 +15655,7 @@ var require_read = __commonJS({
       debug("read body");
       getBody(stream, opts, function(error2, body) {
         if (error2) {
-          let _error;
+          var _error;
           if (error2.type === "encoding.unsupported") {
             _error = createError(415, 'unsupported charset "' + encoding.toUpperCase() + '"', {
               charset: encoding.toLowerCase(),
@@ -15729,7 +15685,7 @@ var require_read = __commonJS({
             return;
           }
         }
-        let str2 = body;
+        var str2 = body;
         try {
           debug("parse body");
           str2 = typeof body !== "string" && encoding !== null ? iconv.decode(body, encoding) : body;
@@ -15745,8 +15701,8 @@ var require_read = __commonJS({
       });
     }
     function contentstream(req, debug, inflate) {
-      const encoding = (req.headers["content-encoding"] || "identity").toLowerCase();
-      const length = req.headers["content-length"];
+      var encoding = (req.headers["content-encoding"] || "identity").toLowerCase();
+      var length = req.headers["content-length"];
       debug('content-encoding "%s"', encoding);
       if (inflate === false && encoding !== "identity") {
         throw createError(415, "content encoding unsupported", {
@@ -15758,7 +15714,7 @@ var require_read = __commonJS({
         req.length = length;
         return req;
       }
-      const stream = createDecompressionStream(encoding, debug);
+      var stream = createDecompressionStream(encoding, debug);
       req.pipe(stream);
       return stream;
     }
@@ -15804,43 +15760,18 @@ var require_json = __commonJS({
     var JSON_SYNTAX_REGEXP = /#+/g;
     function json(options2) {
       const normalizedOptions = normalizeOptions(options2, "application/json");
-      const parse4 = createJsonParser(options2);
-      const readOptions = {
-        ...normalizedOptions,
-        // assert charset per RFC 7159 sec 8.1
-        isValidCharset: (charset) => charset.slice(0, 4) === "utf-"
-      };
-      return function jsonParser(req, res, next) {
-        read(req, res, next, parse4, debug, readOptions);
-      };
-    }
-    function createJsonParser(options2) {
-      const reviver = options2?.reviver;
-      const strict = options2?.strict !== false;
-      if (strict) {
-        return function parse4(body) {
-          if (body.length === 0) {
-            return {};
-          }
-          const first = firstchar(body);
+      var reviver = options2?.reviver;
+      var strict = options2?.strict !== false;
+      function parse4(body) {
+        if (body.length === 0) {
+          return {};
+        }
+        if (strict) {
+          var first = firstchar(body);
           if (first !== "{" && first !== "[") {
             debug("strict violation");
             throw createStrictSyntaxError(body, first);
           }
-          try {
-            debug("parse json");
-            return JSON.parse(body, reviver);
-          } catch (e) {
-            throw normalizeJsonSyntaxError(e, {
-              message: e.message,
-              stack: e.stack
-            });
-          }
-        };
-      }
-      return function parse4(body) {
-        if (body.length === 0) {
-          return {};
         }
         try {
           debug("parse json");
@@ -15851,11 +15782,19 @@ var require_json = __commonJS({
             stack: e.stack
           });
         }
+      }
+      const readOptions = {
+        ...normalizedOptions,
+        // assert charset per RFC 7159 sec 8.1
+        isValidCharset: (charset) => charset.slice(0, 4) === "utf-"
+      };
+      return function jsonParser(req, res, next) {
+        read(req, res, next, parse4, debug, readOptions);
       };
     }
     function createStrictSyntaxError(str2, char) {
-      const index = str2.indexOf(char);
-      let partial2 = "";
+      var index = str2.indexOf(char);
+      var partial2 = "";
       if (index !== -1) {
         partial2 = str2.substring(0, index) + JSON_SYNTAX_CHAR.repeat(str2.length - index);
       }
@@ -15872,13 +15811,13 @@ var require_json = __commonJS({
       }
     }
     function firstchar(str2) {
-      const match = FIRST_CHAR_REGEXP.exec(str2);
+      var match = FIRST_CHAR_REGEXP.exec(str2);
       return match ? match[1] : void 0;
     }
     function normalizeJsonSyntaxError(error2, obj) {
-      const keys = Object.getOwnPropertyNames(error2);
-      for (let i = 0; i < keys.length; i++) {
-        const key = keys[i];
+      var keys = Object.getOwnPropertyNames(error2);
+      for (var i = 0; i < keys.length; i++) {
+        var key = keys[i];
         if (key !== "stack" && key !== "message") {
           delete error2[key];
         }
@@ -17587,7 +17526,6 @@ var require_utils2 = __commonJS({
     "use strict";
     var formats = require_formats();
     var getSideChannel = require_side_channel();
-    var defineProperty = require_es_define_property();
     var has = Object.prototype.hasOwnProperty;
     var isArray = Array.isArray;
     var overflowChannel = getSideChannel();
@@ -17603,17 +17541,6 @@ var require_utils2 = __commonJS({
     };
     var setMaxIndex = function setMaxIndex2(obj, maxIndex) {
       overflowChannel.set(obj, maxIndex);
-    };
-    var conflictChannel = getSideChannel();
-    var markConflict = function markConflict2(obj, maxIndex) {
-      conflictChannel.set(obj, maxIndex);
-      return obj;
-    };
-    var isConflict = function isConflict2(obj) {
-      return conflictChannel.has(obj);
-    };
-    var getConflictIndex = function getConflictIndex2(obj) {
-      return conflictChannel.get(obj);
     };
     var hexTable = (function() {
       var array2 = [];
@@ -17646,39 +17573,6 @@ var require_utils2 = __commonJS({
       }
       return obj;
     };
-    var setProperty = function setProperty2(obj, key, value) {
-      if (key === "__proto__" && defineProperty) {
-        defineProperty(obj, key, {
-          configurable: true,
-          enumerable: true,
-          value,
-          writable: true
-        });
-      } else {
-        obj[key] = value;
-      }
-    };
-    var maxNumericIndex = function maxNumericIndex2(obj, min) {
-      var max = min;
-      var keys = Object.keys(obj);
-      for (var i = 0; i < keys.length; ++i) {
-        var num = parseInt(keys[i], 10);
-        if (String(num) === keys[i] && num > max) {
-          max = num;
-        }
-      }
-      return max;
-    };
-    var limitedPair = function limitedPair2(first, second, options2) {
-      var pair = [first, second];
-      if (options2 && typeof options2.arrayLimit === "number" && pair.length > options2.arrayLimit) {
-        if (options2.throwOnLimitExceeded) {
-          throw new RangeError("Array limit exceeded. Only " + options2.arrayLimit + " element" + (options2.arrayLimit === 1 ? "" : "s") + " allowed in an array.");
-        }
-        return markOverflow(arrayToObject(pair, options2), 1);
-      }
-      return pair;
-    };
     var merge2 = function merge3(target, source, options2) {
       if (!source) {
         return target;
@@ -17686,10 +17580,7 @@ var require_utils2 = __commonJS({
       if (typeof source !== "object" && typeof source !== "function") {
         if (isArray(target)) {
           var nextIndex = target.length;
-          if (options2 && typeof options2.arrayLimit === "number" && nextIndex >= options2.arrayLimit) {
-            if (options2.throwOnLimitExceeded) {
-              throw new RangeError("Array limit exceeded. Only " + options2.arrayLimit + " element" + (options2.arrayLimit === 1 ? "" : "s") + " allowed in an array.");
-            }
+          if (options2 && typeof options2.arrayLimit === "number" && nextIndex > options2.arrayLimit) {
             return markOverflow(arrayToObject(target.concat(source), options2), nextIndex);
           }
           target[nextIndex] = source;
@@ -17698,21 +17589,13 @@ var require_utils2 = __commonJS({
             var newIndex = getMaxIndex(target) + 1;
             target[newIndex] = source;
             setMaxIndex(target, newIndex);
-          } else if (options2 && options2.strictMerge && isConflict(target)) {
-            var nextConflict = getConflictIndex(target) + 1;
-            if (options2.throwOnLimitExceeded && typeof options2.arrayLimit === "number" && nextConflict >= options2.arrayLimit) {
-              throw new RangeError("Array limit exceeded. Only " + options2.arrayLimit + " element" + (options2.arrayLimit === 1 ? "" : "s") + " allowed in an array.");
-            }
-            target[nextConflict] = source;
-            markConflict(target, nextConflict);
           } else if (options2 && options2.strictMerge) {
-            var conflict = limitedPair(target, source, options2);
-            return isArray(conflict) ? markConflict(conflict, 1) : conflict;
+            return [target, source];
           } else if (options2 && (options2.plainObjects || options2.allowPrototypes) || !has.call(Object.prototype, source)) {
             target[source] = true;
           }
         } else {
-          return limitedPair(target, source, options2);
+          return [target, source];
         }
         return target;
       }
@@ -17728,9 +17611,6 @@ var require_utils2 = __commonJS({
         }
         var combined = [target].concat(source);
         if (options2 && typeof options2.arrayLimit === "number" && combined.length > options2.arrayLimit) {
-          if (options2.throwOnLimitExceeded) {
-            throw new RangeError("Array limit exceeded. Only " + options2.arrayLimit + " element" + (options2.arrayLimit === 1 ? "" : "s") + " allowed in an array.");
-          }
           return markOverflow(arrayToObject(combined, options2), combined.length - 1);
         }
         return combined;
@@ -17738,9 +17618,6 @@ var require_utils2 = __commonJS({
       var mergeTarget = target;
       if (isArray(target) && !isArray(source)) {
         mergeTarget = arrayToObject(target, options2);
-        if (isConflict(target)) {
-          markConflict(mergeTarget, target.length - 1);
-        }
       }
       if (isArray(target) && isArray(source)) {
         source.forEach(function(item, i) {
@@ -17755,23 +17632,17 @@ var require_utils2 = __commonJS({
             target[i] = item;
           }
         });
-        if (options2 && typeof options2.arrayLimit === "number" && target.length > options2.arrayLimit) {
-          if (options2.throwOnLimitExceeded) {
-            throw new RangeError("Array limit exceeded. Only " + options2.arrayLimit + " element" + (options2.arrayLimit === 1 ? "" : "s") + " allowed in an array.");
-          }
-          return markOverflow(arrayToObject(target, options2), target.length - 1);
-        }
         return target;
       }
       return Object.keys(source).reduce(function(acc, key) {
         var value = source[key];
         if (has.call(acc, key)) {
-          setProperty(acc, key, merge3(acc[key], value, options2));
+          acc[key] = merge3(acc[key], value, options2);
         } else {
-          setProperty(acc, key, value);
+          acc[key] = value;
         }
         if (isOverflow(source) && !isOverflow(acc)) {
-          markOverflow(acc, maxNumericIndex(acc, getMaxIndex(source)));
+          markOverflow(acc, getMaxIndex(source));
         }
         if (isOverflow(acc)) {
           var keyNum = parseInt(key, 10);
@@ -17779,25 +17650,16 @@ var require_utils2 = __commonJS({
             setMaxIndex(acc, keyNum);
           }
         }
-        if (isConflict(acc)) {
-          var conflictKey = parseInt(key, 10);
-          if (String(conflictKey) === key && conflictKey > getConflictIndex(acc)) {
-            markConflict(acc, conflictKey);
-          }
-        }
         return acc;
       }, mergeTarget);
     };
     var assign = function assignSingleSource(target, source) {
       return Object.keys(source).reduce(function(acc, key) {
-        setProperty(acc, key, source[key]);
+        acc[key] = source[key];
         return acc;
       }, target);
     };
     var decode = function(str2, defaultDecoder, charset) {
-      if (typeof str2 === "string" && str2.indexOf("%") === -1) {
-        return str2.indexOf("+") === -1 ? str2 : str2.replace(/\+/g, " ");
-      }
       var strWithoutPlus = str2.replace(/\+/g, " ");
       if (charset === "iso-8859-1") {
         return strWithoutPlus.replace(/%[0-9a-f]{2}/gi, unescape);
@@ -17808,52 +17670,6 @@ var require_utils2 = __commonJS({
         return strWithoutPlus;
       }
     };
-    var hasToPrimitive = typeof Symbol === "function" && typeof Symbol.toPrimitive === "symbol";
-    var arrayJoin = Array.prototype.join;
-    var arrayToString = Array.prototype.toString;
-    var objectToString = Object.prototype.toString;
-    var toCoercible = function toCoercible2(value, joining) {
-      if (!value || typeof value !== "object" && typeof value !== "function") {
-        return value;
-      }
-      if (hasToPrimitive && value[Symbol.toPrimitive] != null) {
-        return value;
-      }
-      if (isArray(value) && value.toString === arrayToString && value.join === arrayJoin) {
-        var ancestors = joining || getSideChannel();
-        if (ancestors.has(value)) {
-          return "";
-        }
-        ancestors.set(value, true);
-        var copy;
-        for (var i = 0; i < value.length; i += 1) {
-          var item = value[i];
-          var coerced = toCoercible2(item, ancestors);
-          if (!copy && coerced !== item) {
-            copy = [];
-            for (var j = 0; j < i; j += 1) {
-              copy[j] = value[j];
-            }
-          }
-          if (copy) {
-            copy[i] = coerced;
-          }
-        }
-        ancestors["delete"](value);
-        return copy || value;
-      }
-      if (typeof value.toString === "function") {
-        return value;
-      }
-      var valueOf = value.valueOf;
-      if (typeof valueOf === "function") {
-        var primitive = valueOf.call(value);
-        if (!primitive || typeof primitive !== "object" && typeof primitive !== "function") {
-          return String(primitive);
-        }
-      }
-      return objectToString.call(value);
-    };
     var limit = 1024;
     var encode = function encode2(str2, defaultEncoder, charset, kind, format2) {
       if (str2.length === 0) {
@@ -17863,23 +17679,16 @@ var require_utils2 = __commonJS({
       if (typeof str2 === "symbol") {
         string3 = Symbol.prototype.toString.call(str2);
       } else if (typeof str2 !== "string") {
-        string3 = String(toCoercible(str2));
+        string3 = String(str2);
       }
       if (charset === "iso-8859-1") {
         return escape(string3).replace(/%u[0-9a-f]{4}/gi, function($0) {
           return "%26%23" + parseInt($0.slice(2), 16) + "%3B";
-        }).replace(/\+/g, "%2B");
+        });
       }
       var out = "";
       for (var j = 0; j < string3.length; j += limit) {
         var segment = string3.length >= limit ? string3.slice(j, j + limit) : string3;
-        if (j + limit < string3.length) {
-          var last = segment.charCodeAt(segment.length - 1);
-          if (last >= 55296 && last <= 56319) {
-            segment = segment.slice(0, -1);
-            j -= 1;
-          }
-        }
         var arr = [];
         for (var i = 0; i < segment.length; ++i) {
           var c = segment.charCodeAt(i);
@@ -17909,7 +17718,7 @@ var require_utils2 = __commonJS({
     };
     var compact = function compact2(value) {
       var queue = [{ obj: { o: value }, prop: "o" }];
-      var refs = getSideChannel();
+      var refs = [];
       for (var i = 0; i < queue.length; ++i) {
         var item = queue[i];
         var obj = item.obj[item.prop];
@@ -17917,9 +17726,9 @@ var require_utils2 = __commonJS({
         for (var j = 0; j < keys.length; ++j) {
           var key = keys[j];
           var val = obj[key];
-          if (typeof val === "object" && val !== null && !refs.has(val)) {
+          if (typeof val === "object" && val !== null && refs.indexOf(val) === -1) {
             queue[queue.length] = { obj, prop: key };
-            refs.set(val, true);
+            refs[refs.length] = val;
           }
         }
       }
@@ -17933,27 +17742,17 @@ var require_utils2 = __commonJS({
       if (!obj || typeof obj !== "object") {
         return false;
       }
-      return !!(obj.constructor && typeof obj.constructor.isBuffer === "function" && obj.constructor.isBuffer(obj));
+      return !!(obj.constructor && obj.constructor.isBuffer && obj.constructor.isBuffer(obj));
     };
-    var combine = function combine2(a, b, arrayLimit, plainObjects, throwOnLimitExceeded) {
+    var combine = function combine2(a, b, arrayLimit, plainObjects) {
       if (isOverflow(a)) {
-        if (throwOnLimitExceeded) {
-          throw new RangeError("Array limit exceeded. Only " + arrayLimit + " element" + (arrayLimit === 1 ? "" : "s") + " allowed in an array.");
-        }
-        var bValues = isArray(b) ? b : [b];
-        var newIndex = getMaxIndex(a);
-        for (var i = 0; i < bValues.length; ++i) {
-          newIndex += 1;
-          a[newIndex] = bValues[i];
-        }
+        var newIndex = getMaxIndex(a) + 1;
+        a[newIndex] = b;
         setMaxIndex(a, newIndex);
         return a;
       }
       var result = [].concat(a, b);
       if (result.length > arrayLimit) {
-        if (throwOnLimitExceeded) {
-          throw new RangeError("Array limit exceeded. Only " + arrayLimit + " element" + (arrayLimit === 1 ? "" : "s") + " allowed in an array.");
-        }
         return markOverflow(arrayToObject(result, { plainObjects }), result.length - 1);
       }
       return result;
@@ -17980,8 +17779,7 @@ var require_utils2 = __commonJS({
       isRegExp,
       markOverflow,
       maybeMap,
-      merge: merge2,
-      toCoercible
+      merge: merge2
     };
   }
 });
@@ -18022,7 +17820,6 @@ var require_stringify = __commonJS({
       charsetSentinel: false,
       commaRoundTrip: false,
       delimiter: "&",
-      depth: Infinity,
       encode: true,
       encodeDotInKeys: false,
       encoder: utils.encode,
@@ -18042,11 +17839,8 @@ var require_stringify = __commonJS({
       return typeof v === "string" || typeof v === "number" || typeof v === "boolean" || typeof v === "symbol" || typeof v === "bigint";
     };
     var sentinel = {};
-    var stringify = function stringify2(object3, prefix, generateArrayPrefix, commaRoundTrip, allowEmptyArrays, strictNullHandling, skipNulls, encodeDotInKeys, encoder, filter, sort, allowDots, serializeDate, format2, formatter, encodeValuesOnly, charset, sideChannel, depth, currentDepth) {
+    var stringify = function stringify2(object3, prefix, generateArrayPrefix, commaRoundTrip, allowEmptyArrays, strictNullHandling, skipNulls, encodeDotInKeys, encoder, filter, sort, allowDots, serializeDate, format2, formatter, encodeValuesOnly, charset, sideChannel) {
       var obj = object3;
-      if (currentDepth > depth) {
-        throw new RangeError("Input depth exceeded depth option of " + depth);
-      }
       var tmpSc = sideChannel;
       var step = 0;
       var findFlag = false;
@@ -18064,8 +17858,9 @@ var require_stringify = __commonJS({
           step = 0;
         }
       }
-      obj = typeof filter === "function" ? filter(prefix, obj) : obj;
-      if (obj instanceof Date) {
+      if (typeof filter === "function") {
+        obj = filter(prefix, obj);
+      } else if (obj instanceof Date) {
         obj = serializeDate(obj);
       } else if (generateArrayPrefix === "comma" && isArray(obj)) {
         obj = utils.maybeMap(obj, function(value2) {
@@ -18096,19 +17891,19 @@ var require_stringify = __commonJS({
       if (generateArrayPrefix === "comma" && isArray(obj)) {
         if (encodeValuesOnly && encoder) {
           obj = utils.maybeMap(obj, function(v) {
-            return v == null ? v : encoder(v, defaults.encoder, charset, "value", format2);
+            return v == null ? v : encoder(v);
           });
         }
-        objKeys = [{ value: obj.length > 0 ? utils.toCoercible(obj).join(",") || null : void 0 }];
+        objKeys = [{ value: obj.length > 0 ? obj.join(",") || null : void 0 }];
       } else if (isArray(filter)) {
         objKeys = filter;
       } else {
         var keys = Object.keys(obj);
         objKeys = sort ? keys.sort(sort) : keys;
       }
-      var encodedPrefix = String(prefix);
+      var encodedPrefix = encodeDotInKeys ? String(prefix).replace(/\./g, "%2E") : String(prefix);
       var adjustedPrefix = commaRoundTrip && isArray(obj) && obj.length === 1 ? encodedPrefix + "[]" : encodedPrefix;
-      if (allowEmptyArrays && isArray(obj) && obj.length === 0 && Object.keys(obj).length === 0) {
+      if (allowEmptyArrays && isArray(obj) && obj.length === 0) {
         return adjustedPrefix + "[]";
       }
       for (var j = 0; j < objKeys.length; ++j) {
@@ -18140,9 +17935,7 @@ var require_stringify = __commonJS({
           formatter,
           encodeValuesOnly,
           charset,
-          valueSideChannel,
-          depth,
-          currentDepth + 1
+          valueSideChannel
         ));
       }
       return values;
@@ -18177,7 +17970,7 @@ var require_stringify = __commonJS({
         filter = opts.filter;
       }
       var arrayFormat;
-      if (has.call(arrayPrefixGenerators, opts.arrayFormat)) {
+      if (opts.arrayFormat in arrayPrefixGenerators) {
         arrayFormat = opts.arrayFormat;
       } else if ("indices" in opts) {
         arrayFormat = opts.indices ? "indices" : "repeat";
@@ -18197,7 +17990,6 @@ var require_stringify = __commonJS({
         charsetSentinel: typeof opts.charsetSentinel === "boolean" ? opts.charsetSentinel : defaults.charsetSentinel,
         commaRoundTrip: !!opts.commaRoundTrip,
         delimiter: typeof opts.delimiter === "undefined" ? defaults.delimiter : opts.delimiter,
-        depth: typeof opts.depth === "number" ? opts.depth : defaults.depth,
         encode: typeof opts.encode === "boolean" ? opts.encode : defaults.encode,
         encodeDotInKeys: typeof opts.encodeDotInKeys === "boolean" ? opts.encodeDotInKeys : defaults.encodeDotInKeys,
         encoder: typeof opts.encoder === "function" ? opts.encoder : defaults.encoder,
@@ -18245,10 +18037,9 @@ var require_stringify = __commonJS({
         if (options2.skipNulls && value === null) {
           continue;
         }
-        var encodedKey = options2.encodeDotInKeys ? String(key).replace(/\./g, "%2E") : String(key);
         pushToArray(keys, stringify(
           value,
-          encodedKey,
+          key,
           generateArrayPrefix,
           commaRoundTrip,
           options2.allowEmptyArrays,
@@ -18264,9 +18055,7 @@ var require_stringify = __commonJS({
           options2.formatter,
           options2.encodeValuesOnly,
           options2.charset,
-          sideChannel,
-          options2.depth,
-          0
+          sideChannel
         ));
       }
       var joined = keys.join(options2.delimiter);
@@ -18287,53 +18076,9 @@ var require_stringify = __commonJS({
 var require_parse = __commonJS({
   "../canvas-agent/node_modules/qs/lib/parse.js"(exports2, module2) {
     "use strict";
-    var getSideChannel = require_side_channel();
     var utils = require_utils2();
     var has = Object.prototype.hasOwnProperty;
     var isArray = Array.isArray;
-    var getPrototypeOf = Object.getPrototypeOf;
-    var isPlainContainer = function isPlainContainer2(value) {
-      if (!value || typeof value !== "object") {
-        return false;
-      }
-      if (isArray(value)) {
-        return true;
-      }
-      var proto = getPrototypeOf(value);
-      return proto === Object.prototype || proto === null;
-    };
-    var emptyCopyOf = function emptyCopyOf2(value) {
-      if (isArray(value)) {
-        var arr = [];
-        arr.length = value.length;
-        return arr;
-      }
-      return getPrototypeOf(value) === null ? { __proto__: null } : {};
-    };
-    var copyInput = function copyInput2(input) {
-      var copies = getSideChannel();
-      var result = {};
-      var queue = [{ source: input, target: result }];
-      for (var i = 0; i < queue.length; ++i) {
-        var source = queue[i].source;
-        var target = queue[i].target;
-        var keys = Object.keys(source);
-        for (var j = 0; j < keys.length; ++j) {
-          var value = source[keys[j]];
-          if (isPlainContainer(value)) {
-            if (!copies.has(value)) {
-              var copy = emptyCopyOf(value);
-              copies.set(value, copy);
-              queue[queue.length] = { source: value, target: copy };
-            }
-            target[keys[j]] = copies.get(value);
-          } else {
-            target[keys[j]] = value;
-          }
-        }
-      }
-      return result;
-    };
     var defaults = {
       allowDots: false,
       allowEmptyArrays: false,
@@ -18365,17 +18110,6 @@ var require_parse = __commonJS({
     };
     var parseArrayValue = function(val, options2, currentArrayLength) {
       if (val && typeof val === "string" && options2.comma && val.indexOf(",") > -1) {
-        if (options2.throwOnLimitExceeded) {
-          var commaCount = 0;
-          var commaIndex = val.indexOf(",");
-          while (commaIndex > -1) {
-            commaCount += 1;
-            if (commaCount >= options2.arrayLimit) {
-              throw new RangeError("Array limit exceeded. Only " + options2.arrayLimit + " element" + (options2.arrayLimit === 1 ? "" : "s") + " allowed in an array.");
-            }
-            commaIndex = val.indexOf(",", commaIndex + 1);
-          }
-        }
         return val.split(",");
       }
       if (options2.throwOnLimitExceeded && currentArrayLength >= options2.arrayLimit) {
@@ -18420,7 +18154,6 @@ var require_parse = __commonJS({
         var part = parts[i];
         var bracketEqualsPos = part.indexOf("]=");
         var pos = bracketEqualsPos === -1 ? part.indexOf("=") : bracketEqualsPos + 1;
-        var isEmptyBracketKey = pos > 1 && part.slice(pos - 2, pos) === "[]";
         var key;
         var val;
         if (pos === -1) {
@@ -18444,21 +18177,23 @@ var require_parse = __commonJS({
         if (val && options2.interpretNumericEntities && charset === "iso-8859-1") {
           val = interpretNumericEntities(String(val));
         }
-        if (isEmptyBracketKey) {
+        if (part.indexOf("[]=") > -1) {
           val = isArray(val) ? [val] : val;
         }
         if (options2.comma && isArray(val) && val.length > options2.arrayLimit) {
-          val = utils.combine([], val, options2.arrayLimit, options2.plainObjects, options2.throwOnLimitExceeded);
+          if (options2.throwOnLimitExceeded) {
+            throw new RangeError("Array limit exceeded. Only " + options2.arrayLimit + " element" + (options2.arrayLimit === 1 ? "" : "s") + " allowed in an array.");
+          }
+          val = utils.combine([], val, options2.arrayLimit, options2.plainObjects);
         }
         if (key !== null) {
           var existing = has.call(obj, key);
-          if (existing && (options2.duplicates === "combine" || isEmptyBracketKey)) {
+          if (existing && (options2.duplicates === "combine" || part.indexOf("[]=") > -1)) {
             obj[key] = utils.combine(
               obj[key],
               val,
               options2.arrayLimit,
-              options2.plainObjects,
-              options2.throwOnLimitExceeded
+              options2.plainObjects
             );
           } else if (!existing || options2.duplicates === "last") {
             obj[key] = val;
@@ -18485,8 +18220,7 @@ var require_parse = __commonJS({
               [],
               leaf,
               options2.arrayLimit,
-              options2.plainObjects,
-              options2.throwOnLimitExceeded
+              options2.plainObjects
             );
           }
         } else {
@@ -18513,35 +18247,8 @@ var require_parse = __commonJS({
       }
       return leaf;
     };
-    var topLevelDotsToBrackets = function topLevelDotsToBrackets2(key) {
-      var result = "";
-      var depth = 0;
-      for (var i = 0; i < key.length; i += 1) {
-        var cu = key.charCodeAt(i);
-        if (cu === 91) {
-          depth += 1;
-          result += "[";
-        } else if (cu === 93) {
-          if (depth > 0) {
-            depth -= 1;
-          }
-          result += "]";
-        } else if (cu === 46 && depth === 0 && i + 1 < key.length && key.charCodeAt(i + 1) !== 46 && key.charCodeAt(i + 1) !== 91) {
-          var start = i + 1;
-          var j = start;
-          while (j < key.length && key.charCodeAt(j) !== 46 && key.charCodeAt(j) !== 91) {
-            j += 1;
-          }
-          result += "[" + key.slice(start, j) + "]";
-          i = j - 1;
-        } else {
-          result += key.charAt(i);
-        }
-      }
-      return result;
-    };
     var splitKeyIntoSegments = function splitKeyIntoSegments2(originalKey, options2) {
-      var key = options2.allowDots ? topLevelDotsToBrackets(originalKey) : originalKey;
+      var key = options2.allowDots ? originalKey.replace(/\.([^.[]+)/g, "[$1]") : originalKey;
       if (options2.depth <= 0) {
         if (!options2.plainObjects && has.call(Object.prototype, key)) {
           if (!options2.allowPrototypes) {
@@ -18667,7 +18374,7 @@ var require_parse = __commonJS({
       if (str2 === "" || str2 === null || typeof str2 === "undefined") {
         return options2.plainObjects ? { __proto__: null } : {};
       }
-      var tempObj = typeof str2 === "string" ? parseValues(str2, options2) : copyInput(str2);
+      var tempObj = typeof str2 === "string" ? parseValues(str2, options2) : str2;
       var obj = options2.plainObjects ? { __proto__: null } : {};
       var keys = Object.keys(tempObj);
       for (var i = 0; i < keys.length; ++i) {
@@ -18713,7 +18420,10 @@ var require_urlencoded = __commonJS({
       if (normalizedOptions.defaultCharset !== "utf-8" && normalizedOptions.defaultCharset !== "iso-8859-1") {
         throw new TypeError("option defaultCharset must be either utf-8 or iso-8859-1");
       }
-      const parse4 = createQueryParser(options2);
+      var queryparse = createQueryParser(options2);
+      function parse4(body, encoding) {
+        return body.length ? queryparse(body, encoding) : {};
+      }
       const readOptions = {
         ...normalizedOptions,
         // assert charset
@@ -18724,11 +18434,11 @@ var require_urlencoded = __commonJS({
       };
     }
     function createQueryParser(options2) {
-      const extended = Boolean(options2?.extended);
-      let parameterLimit = options2?.parameterLimit !== void 0 ? options2?.parameterLimit : 1e3;
-      const charsetSentinel = options2?.charsetSentinel;
-      const interpretNumericEntities = options2?.interpretNumericEntities;
-      const depth = extended ? options2?.depth !== void 0 ? options2?.depth : 32 : 0;
+      var extended = Boolean(options2?.extended);
+      var parameterLimit = options2?.parameterLimit !== void 0 ? options2?.parameterLimit : 1e3;
+      var charsetSentinel = options2?.charsetSentinel;
+      var interpretNumericEntities = options2?.interpretNumericEntities;
+      var depth = extended ? options2?.depth !== void 0 ? options2?.depth : 32 : 0;
       if (isNaN(parameterLimit) || parameterLimit < 1) {
         throw new TypeError("option parameterLimit must be a positive number");
       }
@@ -18738,16 +18448,15 @@ var require_urlencoded = __commonJS({
       if (isFinite(parameterLimit)) {
         parameterLimit = parameterLimit | 0;
       }
-      return function parse4(body, encoding) {
-        if (!body.length) return {};
-        const paramCount = parameterCount(body, parameterLimit);
+      return function queryparse(body, encoding) {
+        var paramCount = parameterCount(body, parameterLimit);
         if (paramCount === void 0) {
           debug("too many parameters");
           throw createError(413, "too many parameters", {
             type: "parameters.too.many"
           });
         }
-        const arrayLimit = extended ? Math.max(100, paramCount) : paramCount;
+        var arrayLimit = extended ? Math.max(100, paramCount) : paramCount;
         debug("parse " + (extended ? "extended " : "") + "urlencoding");
         try {
           return qs.parse(body, {
@@ -18789,10 +18498,26 @@ var require_body_parser = __commonJS({
   "../canvas-agent/node_modules/body-parser/index.js"(exports2, module2) {
     "use strict";
     exports2 = module2.exports = bodyParser;
-    exports2.json = require_json();
-    exports2.raw = require_raw();
-    exports2.text = require_text();
-    exports2.urlencoded = require_urlencoded();
+    Object.defineProperty(exports2, "json", {
+      configurable: true,
+      enumerable: true,
+      get: () => require_json()
+    });
+    Object.defineProperty(exports2, "raw", {
+      configurable: true,
+      enumerable: true,
+      get: () => require_raw()
+    });
+    Object.defineProperty(exports2, "text", {
+      configurable: true,
+      enumerable: true,
+      get: () => require_text()
+    });
+    Object.defineProperty(exports2, "urlencoded", {
+      configurable: true,
+      enumerable: true,
+      get: () => require_urlencoded()
+    });
     function bodyParser() {
       throw new Error("The bodyParser() generic has been split into individual middleware to use instead.");
     }
@@ -19100,13 +18825,13 @@ var require_view = __commonJS({
   "../canvas-agent/node_modules/express/lib/view.js"(exports2, module2) {
     "use strict";
     var debug = require_src()("express:view");
-    var path10 = __require("node:path");
-    var fs8 = __require("node:fs");
-    var dirname = path10.dirname;
-    var basename = path10.basename;
-    var extname = path10.extname;
-    var join = path10.join;
-    var resolve = path10.resolve;
+    var path11 = __require("node:path");
+    var fs9 = __require("node:fs");
+    var dirname = path11.dirname;
+    var basename = path11.basename;
+    var extname = path11.extname;
+    var join = path11.join;
+    var resolve = path11.resolve;
     module2.exports = View;
     function View(name, options2) {
       var opts = options2 || {};
@@ -19135,17 +18860,17 @@ var require_view = __commonJS({
       this.path = this.lookup(fileName);
     }
     View.prototype.lookup = function lookup(name) {
-      var path11;
+      var path12;
       var roots = [].concat(this.root);
       debug('lookup "%s"', name);
-      for (var i = 0; i < roots.length && !path11; i++) {
+      for (var i = 0; i < roots.length && !path12; i++) {
         var root = roots[i];
         var loc = resolve(root, name);
         var dir = dirname(loc);
         var file = basename(loc);
-        path11 = this.resolve(dir, file);
+        path12 = this.resolve(dir, file);
       }
-      return path11;
+      return path12;
     };
     View.prototype.render = function render(options2, callback) {
       var sync = true;
@@ -19167,163 +18892,24 @@ var require_view = __commonJS({
     };
     View.prototype.resolve = function resolve2(dir, file) {
       var ext = this.ext;
-      var path11 = join(dir, file);
-      var stat2 = tryStat(path11);
+      var path12 = join(dir, file);
+      var stat2 = tryStat(path12);
       if (stat2 && stat2.isFile()) {
-        return path11;
+        return path12;
       }
-      path11 = join(dir, basename(file, ext), "index" + ext);
-      stat2 = tryStat(path11);
+      path12 = join(dir, basename(file, ext), "index" + ext);
+      stat2 = tryStat(path12);
       if (stat2 && stat2.isFile()) {
-        return path11;
+        return path12;
       }
     };
-    function tryStat(path11) {
-      debug('stat "%s"', path11);
+    function tryStat(path12) {
+      debug('stat "%s"', path12);
       try {
-        return fs8.statSync(path11);
+        return fs9.statSync(path12);
       } catch (e) {
         return void 0;
       }
-    }
-  }
-});
-
-// ../canvas-agent/node_modules/express/node_modules/content-type/dist/index.js
-var require_dist3 = __commonJS({
-  "../canvas-agent/node_modules/express/node_modules/content-type/dist/index.js"(exports2) {
-    "use strict";
-    Object.defineProperty(exports2, "__esModule", { value: true });
-    exports2.format = format2;
-    exports2.parse = parse4;
-    var TEXT_REGEXP = /^[\u0009\u0020-\u007e\u0080-\u00ff]*$/;
-    var TOKEN_REGEXP = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/;
-    var QUOTE_REGEXP = /[\\"]/g;
-    var TYPE_REGEXP = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+\/[!#$%&'*+.^_`|~0-9A-Za-z-]+$/;
-    var NullObject = /* @__PURE__ */ (() => {
-      const C = function() {
-      };
-      C.prototype = /* @__PURE__ */ Object.create(null);
-      return C;
-    })();
-    function format2(obj) {
-      const { type, parameters } = obj;
-      if (!type || !TYPE_REGEXP.test(type)) {
-        throw new TypeError(`Invalid type: ${type}`);
-      }
-      let result = type;
-      if (parameters) {
-        for (const param of Object.keys(parameters)) {
-          if (!TOKEN_REGEXP.test(param)) {
-            throw new TypeError(`Invalid parameter name: ${param}`);
-          }
-          result += `; ${param}=${qstring(parameters[param])}`;
-        }
-      }
-      return result;
-    }
-    function parse4(header, options2) {
-      const stopChar = options2?.comma === true ? COMMA : 65536;
-      const len = header.length;
-      let index = skipOWS(header, options2?.start ?? 0, len);
-      const valueStart = index;
-      index = skipValue(header, index, len, stopChar);
-      const valueEnd = trailingOWS(header, valueStart, index);
-      const type = header.slice(valueStart, valueEnd).toLowerCase();
-      if (options2?.parameters === false) {
-        return { type, index, parameters: new NullObject() };
-      }
-      return parseParameters(header, type, index, len, stopChar);
-    }
-    var SP = 32;
-    var HTAB = 9;
-    var SEMI = 59;
-    var EQ = 61;
-    var DQUOTE = 34;
-    var BSLASH = 92;
-    var COMMA = 44;
-    function parseParameters(header, type, index, len, stopChar) {
-      const parameters = new NullObject();
-      parameter: while (index < len) {
-        if (header.charCodeAt(index) === stopChar)
-          break;
-        index = skipOWS(header, index + 1, len);
-        const keyStart = index;
-        while (index < len) {
-          const code = header.charCodeAt(index);
-          if (code === stopChar)
-            break parameter;
-          if (code === SEMI)
-            continue parameter;
-          if (code === EQ) {
-            const keyEnd = trailingOWS(header, keyStart, index);
-            const key = header.slice(keyStart, keyEnd).toLowerCase();
-            index = skipOWS(header, index + 1, len);
-            if (index < len && header.charCodeAt(index) === DQUOTE) {
-              index++;
-              let value = "";
-              while (index < len) {
-                const code2 = header.charCodeAt(index++);
-                if (code2 === DQUOTE) {
-                  index = skipValue(header, index, len, stopChar);
-                  if (parameters[key] === void 0)
-                    parameters[key] = value;
-                  break;
-                }
-                if (code2 === BSLASH && index < len) {
-                  value += header[index++];
-                  continue;
-                }
-                value += String.fromCharCode(code2);
-              }
-              continue parameter;
-            }
-            const valueStart = index;
-            index = skipValue(header, index, len, stopChar);
-            if (parameters[key] === void 0) {
-              const valueEnd = trailingOWS(header, valueStart, index);
-              parameters[key] = header.slice(valueStart, valueEnd);
-            }
-            continue parameter;
-          }
-          index++;
-        }
-      }
-      return { type, index, parameters };
-    }
-    function skipValue(str2, index, len, stopChar) {
-      while (index < len) {
-        const code = str2.charCodeAt(index);
-        if (code === SEMI || code === stopChar)
-          break;
-        index++;
-      }
-      return index;
-    }
-    function skipOWS(header, index, len) {
-      while (index < len) {
-        const char = header.charCodeAt(index);
-        if (char !== SP && char !== HTAB)
-          break;
-        index++;
-      }
-      return index;
-    }
-    function trailingOWS(header, start, end) {
-      while (end > start) {
-        const char = header.charCodeAt(end - 1);
-        if (char !== SP && char !== HTAB)
-          break;
-        end--;
-      }
-      return end;
-    }
-    function qstring(str2) {
-      if (TOKEN_REGEXP.test(str2))
-        return str2;
-      if (TEXT_REGEXP.test(str2))
-        return `"${str2.replace(QUOTE_REGEXP, "\\$&")}"`;
-      throw new TypeError(`Invalid parameter value: ${str2}`);
     }
   }
 });
@@ -20153,9 +19739,6 @@ var require_proxy_addr = __commonJS({
       return function trust(addr) {
         if (!isip(addr)) return false;
         var ip = parseip(addr);
-        if (ip.kind() === "ipv6" && ip.isIPv4MappedAddress()) {
-          ip = ip.toIPv4Address();
-        }
         var ipconv;
         var kind = ip.kind();
         for (var i = 0; i < subnets.length; i++) {
@@ -20168,15 +19751,10 @@ var require_proxy_addr = __commonJS({
             if (subnetkind === "ipv4" && !ip.isIPv4MappedAddress()) {
               continue;
             }
-            if (subnetkind !== "ipv4" && !(subnetrange >= 96 && subnetip.isIPv4MappedAddress())) {
-              continue;
-            }
             if (!ipconv) {
               ipconv = subnetkind === "ipv4" ? ip.toIPv4Address() : ip.toIPv4MappedAddress();
             }
             trusted = ipconv;
-          } else if (kind === "ipv6" && subnetip.isIPv4MappedAddress()) {
-            continue;
           }
           if (trusted.match(subnetip, subnetrange)) {
             return true;
@@ -20193,20 +19771,12 @@ var require_proxy_addr = __commonJS({
       return function trust(addr) {
         if (!isip(addr)) return false;
         var ip = parseip(addr);
-        if (ip.kind() === "ipv6" && ip.isIPv4MappedAddress()) {
-          ip = ip.toIPv4Address();
-        }
         var kind = ip.kind();
         if (kind !== subnetkind) {
           if (subnetisipv4 && !ip.isIPv4MappedAddress()) {
             return false;
           }
-          if (!subnetisipv4 && !(subnetrange >= 96 && subnetip.isIPv4MappedAddress())) {
-            return false;
-          }
           ip = subnetisipv4 ? ip.toIPv4Address() : ip.toIPv4MappedAddress();
-        } else if (kind === "ipv6" && subnetip.isIPv4MappedAddress()) {
-          return false;
         }
         return ip.match(subnetip, subnetrange);
       };
@@ -20219,7 +19789,7 @@ var require_utils3 = __commonJS({
   "../canvas-agent/node_modules/express/lib/utils.js"(exports2) {
     "use strict";
     var { METHODS } = __require("node:http");
-    var contentType = require_dist3();
+    var contentType = require_content_type();
     var etag = require_etag();
     var mime = require_mime_types();
     var proxyaddr = require_proxy_addr();
@@ -20427,7 +19997,7 @@ var require_is_promise = __commonJS({
 });
 
 // ../canvas-agent/node_modules/path-to-regexp/dist/index.js
-var require_dist4 = __commonJS({
+var require_dist2 = __commonJS({
   "../canvas-agent/node_modules/path-to-regexp/dist/index.js"(exports2) {
     "use strict";
     Object.defineProperty(exports2, "__esModule", { value: true });
@@ -20472,15 +20042,15 @@ var require_dist4 = __commonJS({
       let index = 0;
       function consumeUntil(end) {
         const output = [];
-        let path10 = "";
+        let path11 = "";
         function writePath() {
-          if (!path10)
+          if (!path11)
             return;
           output.push({
             type: "text",
-            value: encodePath(path10)
+            value: encodePath(path11)
           });
-          path10 = "";
+          path11 = "";
         }
         while (index < chars.length) {
           const value = chars[index++];
@@ -20492,7 +20062,7 @@ var require_dist4 = __commonJS({
             if (index === chars.length) {
               throw new PathError(`Unexpected end after \\ at index ${index}`, str2);
             }
-            path10 += chars[index++];
+            path11 += chars[index++];
             continue;
           }
           if (value === ":" || value === "*") {
@@ -20536,7 +20106,7 @@ var require_dist4 = __commonJS({
           if (value === "}" || value === "(" || value === ")" || value === "[" || value === "]" || value === "+" || value === "?" || value === "!") {
             throw new PathError(`Unexpected ${value} at index ${index - 1}`, str2);
           }
-          path10 += value;
+          path11 += value;
         }
         if (end) {
           throw new PathError(`Unexpected end at index ${index}, expected ${end}`, str2);
@@ -20546,17 +20116,17 @@ var require_dist4 = __commonJS({
       }
       return new TokenData(consumeUntil(""), str2);
     }
-    function compile(path10, options2 = {}) {
+    function compile(path11, options2 = {}) {
       const { encode = encodeURIComponent, delimiter = DEFAULT_DELIMITER } = options2;
-      const data = typeof path10 === "object" ? path10 : parse4(path10, options2);
+      const data = typeof path11 === "object" ? path11 : parse4(path11, options2);
       const fn = tokensToFunction(data.tokens, delimiter, encode);
-      return function path11(params = {}) {
+      return function path12(params = {}) {
         const missing = [];
-        const path12 = fn(params, missing);
+        const path13 = fn(params, missing);
         if (missing.length) {
           throw new TypeError(`Missing parameters: ${missing.join(", ")}`);
         }
-        return path12;
+        return path13;
       };
     }
     function tokensToFunction(tokens, delimiter, encode) {
@@ -20618,9 +20188,9 @@ var require_dist4 = __commonJS({
         return encodeValue(value);
       };
     }
-    function match(path10, options2 = {}) {
+    function match(path11, options2 = {}) {
       const { decode = decodeURIComponent, delimiter = DEFAULT_DELIMITER } = options2;
-      const { regexp, keys } = pathToRegexp(path10, options2);
+      const { regexp, keys } = pathToRegexp(path11, options2);
       const decoders = keys.map((key) => {
         if (decode === false)
           return NOOP_VALUE;
@@ -20632,7 +20202,7 @@ var require_dist4 = __commonJS({
         const m = regexp.exec(input);
         if (!m)
           return false;
-        const path11 = m[0];
+        const path12 = m[0];
         const params = /* @__PURE__ */ Object.create(null);
         for (let i = 1; i < m.length; i++) {
           if (m[i] === void 0)
@@ -20641,21 +20211,21 @@ var require_dist4 = __commonJS({
           const decoder = decoders[i - 1];
           params[key.name] = decoder(m[i]);
         }
-        return { path: path11, params };
+        return { path: path12, params };
       };
     }
-    function pathToRegexp(path10, options2 = {}) {
+    function pathToRegexp(path11, options2 = {}) {
       const { delimiter = DEFAULT_DELIMITER, end = true, sensitive = false, trailing = true } = options2;
       const keys = [];
       let source = "";
       let combinations = 0;
-      function process3(path11) {
-        if (Array.isArray(path11)) {
-          for (const p of path11)
+      function process3(path12) {
+        if (Array.isArray(path12)) {
+          for (const p of path12)
             process3(p);
           return;
         }
-        const data = typeof path11 === "object" ? path11 : parse4(path11, options2);
+        const data = typeof path12 === "object" ? path12 : parse4(path12, options2);
         flatten(data.tokens, 0, [], (tokens) => {
           if (combinations >= 256) {
             throw new PathError("Too many path combinations", data.originalPath);
@@ -20666,7 +20236,7 @@ var require_dist4 = __commonJS({
           combinations++;
         });
       }
-      process3(path10);
+      process3(path11);
       let pattern = `^(?:${source})`;
       if (trailing)
         pattern += "(?:" + escape2(delimiter) + "$)?";
@@ -20800,24 +20370,24 @@ var require_layer = __commonJS({
   "../canvas-agent/node_modules/router/lib/layer.js"(exports2, module2) {
     "use strict";
     var isPromise = require_is_promise();
-    var pathRegexp = require_dist4();
+    var pathRegexp = require_dist2();
     var debug = require_src()("router:layer");
     var deprecate = require_depd()("router");
     var TRAILING_SLASH_REGEXP = /\/+$/;
     var MATCHING_GROUP_REGEXP = /\((?:\?<(.*?)>)?(?!\?)/g;
     module2.exports = Layer;
-    function Layer(path10, options2, fn) {
+    function Layer(path11, options2, fn) {
       if (!(this instanceof Layer)) {
-        return new Layer(path10, options2, fn);
+        return new Layer(path11, options2, fn);
       }
-      debug("new %o", path10);
+      debug("new %o", path11);
       const opts = options2 || {};
       this.handle = fn;
       this.keys = [];
       this.name = fn.name || "<anonymous>";
       this.params = void 0;
       this.path = void 0;
-      this.slash = path10 === "/" && opts.end === false;
+      this.slash = path11 === "/" && opts.end === false;
       function matcher(_path) {
         if (_path instanceof RegExp) {
           const keys = [];
@@ -20856,7 +20426,7 @@ var require_layer = __commonJS({
           decode: decodeParam
         });
       }
-      this.matchers = Array.isArray(path10) ? path10.map(matcher) : [matcher(path10)];
+      this.matchers = Array.isArray(path11) ? path11.map(matcher) : [matcher(path11)];
     }
     Layer.prototype.handleError = function handleError(error2, req, res, next) {
       const fn = this.handle;
@@ -20896,9 +20466,9 @@ var require_layer = __commonJS({
         next(err);
       }
     };
-    Layer.prototype.match = function match(path10) {
+    Layer.prototype.match = function match(path11) {
       let match2;
-      if (path10 != null) {
+      if (path11 != null) {
         if (this.slash) {
           this.params = {};
           this.path = "";
@@ -20906,7 +20476,7 @@ var require_layer = __commonJS({
         }
         let i = 0;
         while (!match2 && i < this.matchers.length) {
-          match2 = this.matchers[i](path10);
+          match2 = this.matchers[i](path11);
           i++;
         }
       }
@@ -20934,13 +20504,13 @@ var require_layer = __commonJS({
         throw err;
       }
     }
-    function loosen(path10) {
-      if (path10 instanceof RegExp || path10 === "/") {
-        return path10;
+    function loosen(path11) {
+      if (path11 instanceof RegExp || path11 === "/") {
+        return path11;
       }
-      return Array.isArray(path10) ? path10.map(function(p) {
+      return Array.isArray(path11) ? path11.map(function(p) {
         return loosen(p);
-      }) : String(path10).replace(TRAILING_SLASH_REGEXP, "");
+      }) : String(path11).replace(TRAILING_SLASH_REGEXP, "");
     }
   }
 });
@@ -20956,9 +20526,9 @@ var require_route = __commonJS({
     var flatten = Array.prototype.flat;
     var methods = METHODS.map((method) => method.toLowerCase());
     module2.exports = Route;
-    function Route(path10) {
-      debug("new %o", path10);
-      this.path = path10;
+    function Route(path11) {
+      debug("new %o", path11);
+      this.path = path11;
       this.stack = [];
       this.methods = /* @__PURE__ */ Object.create(null);
     }
@@ -21166,8 +20736,8 @@ var require_router = __commonJS({
         if (++sync > 100) {
           return setImmediate(next, err);
         }
-        const path10 = getPathname(req);
-        if (path10 == null) {
+        const path11 = getPathname(req);
+        if (path11 == null) {
           return done(layerError);
         }
         let layer;
@@ -21175,7 +20745,7 @@ var require_router = __commonJS({
         let route2;
         while (match !== true && idx < stack.length) {
           layer = stack[idx++];
-          match = matchLayer(layer, path10);
+          match = matchLayer(layer, path11);
           route2 = layer.route;
           if (typeof match !== "boolean") {
             layerError = layerError || match;
@@ -21213,18 +20783,18 @@ var require_router = __commonJS({
           } else if (route2) {
             layer.handleRequest(req, res, next);
           } else {
-            trimPrefix(layer, layerError, layerPath, path10);
+            trimPrefix(layer, layerError, layerPath, path11);
           }
           sync = 0;
         });
       }
-      function trimPrefix(layer, layerError, layerPath, path10) {
+      function trimPrefix(layer, layerError, layerPath, path11) {
         if (layerPath.length !== 0) {
-          if (layerPath !== path10.substring(0, layerPath.length)) {
+          if (layerPath !== path11.substring(0, layerPath.length)) {
             next(layerError);
             return;
           }
-          const c = path10[layerPath.length];
+          const c = path11[layerPath.length];
           if (c && c !== "/") {
             next(layerError);
             return;
@@ -21248,7 +20818,7 @@ var require_router = __commonJS({
     };
     Router.prototype.use = function use(handler) {
       let offset = 0;
-      let path10 = "/";
+      let path11 = "/";
       if (typeof handler !== "function") {
         let arg = handler;
         while (Array.isArray(arg) && arg.length !== 0) {
@@ -21256,7 +20826,7 @@ var require_router = __commonJS({
         }
         if (typeof arg !== "function") {
           offset = 1;
-          path10 = handler;
+          path11 = handler;
         }
       }
       const callbacks = flatten.call(slice.call(arguments, offset), Infinity);
@@ -21268,8 +20838,8 @@ var require_router = __commonJS({
         if (typeof fn !== "function") {
           throw new TypeError("argument handler must be a function");
         }
-        debug("use %o %s", path10, fn.name || "<anonymous>");
-        const layer = new Layer(path10, {
+        debug("use %o %s", path11, fn.name || "<anonymous>");
+        const layer = new Layer(path11, {
           sensitive: this.caseSensitive,
           strict: false,
           end: false
@@ -21279,9 +20849,9 @@ var require_router = __commonJS({
       }
       return this;
     };
-    Router.prototype.route = function route2(path10) {
-      const route3 = new Route(path10);
-      const layer = new Layer(path10, {
+    Router.prototype.route = function route2(path11) {
+      const route3 = new Route(path11);
+      const layer = new Layer(path11, {
         sensitive: this.caseSensitive,
         strict: this.strict,
         end: true
@@ -21294,8 +20864,8 @@ var require_router = __commonJS({
       return route3;
     };
     methods.concat("all").forEach(function(method) {
-      Router.prototype[method] = function(path10) {
-        const route2 = this.route(path10);
+      Router.prototype[method] = function(path11) {
+        const route2 = this.route(path11);
         route2[method].apply(route2, slice.call(arguments, 1));
         return this;
       };
@@ -21324,9 +20894,9 @@ var require_router = __commonJS({
       const fqdnIndex = url.substring(0, pathLength).indexOf("://");
       return fqdnIndex !== -1 ? url.substring(0, url.indexOf("/", 3 + fqdnIndex)) : void 0;
     }
-    function matchLayer(layer, path10) {
+    function matchLayer(layer, path11) {
       try {
-        return layer.match(path10);
+        return layer.match(path11);
       } catch (err) {
         return err;
       }
@@ -21554,7 +21124,7 @@ var require_application = __commonJS({
     };
     app.use = function use(fn) {
       var offset = 0;
-      var path10 = "/";
+      var path11 = "/";
       if (typeof fn !== "function") {
         var arg = fn;
         while (Array.isArray(arg) && arg.length !== 0) {
@@ -21562,7 +21132,7 @@ var require_application = __commonJS({
         }
         if (typeof arg !== "function") {
           offset = 1;
-          path10 = fn;
+          path11 = fn;
         }
       }
       var fns = flatten.call(slice.call(arguments, offset), Infinity);
@@ -21572,12 +21142,12 @@ var require_application = __commonJS({
       var router = this.router;
       fns.forEach(function(fn2) {
         if (!fn2 || !fn2.handle || !fn2.set) {
-          return router.use(path10, fn2);
+          return router.use(path11, fn2);
         }
-        debug(".use app under %s", path10);
-        fn2.mountpath = path10;
+        debug(".use app under %s", path11);
+        fn2.mountpath = path11;
         fn2.parent = this;
-        router.use(path10, function mounted_app(req, res, next) {
+        router.use(path11, function mounted_app(req, res, next) {
           var orig = req.app;
           fn2.handle(req, res, function(err) {
             Object.setPrototypeOf(req, orig.request);
@@ -21589,8 +21159,8 @@ var require_application = __commonJS({
       }, this);
       return this;
     };
-    app.route = function route2(path10) {
-      return this.router.route(path10);
+    app.route = function route2(path11) {
+      return this.router.route(path11);
     };
     app.engine = function engine(ext, fn) {
       if (typeof fn !== "function") {
@@ -21633,7 +21203,7 @@ var require_application = __commonJS({
       }
       return this;
     };
-    app.path = function path10() {
+    app.path = function path11() {
       return this.parent ? this.parent.path() + this.mountpath : "";
     };
     app.enabled = function enabled(setting) {
@@ -21649,17 +21219,17 @@ var require_application = __commonJS({
       return this.set(setting, false);
     };
     methods.forEach(function(method) {
-      app[method] = function(path10) {
+      app[method] = function(path11) {
         if (method === "get" && arguments.length === 1) {
-          return this.set(path10);
+          return this.set(path11);
         }
-        var route2 = this.route(path10);
+        var route2 = this.route(path11);
         route2[method].apply(route2, slice.call(arguments, 1));
         return this;
       };
     });
-    app.all = function all(path10) {
-      var route2 = this.route(path10);
+    app.all = function all(path11) {
+      var route2 = this.route(path11);
       var args = slice.call(arguments, 1);
       for (var i = 0; i < methods.length; i++) {
         route2[methods[i]].apply(route2, args);
@@ -21670,7 +21240,7 @@ var require_application = __commonJS({
       var cache = this.cache;
       var done = callback;
       var engines2 = this.engines;
-      var opts = options2 || {};
+      var opts = options2;
       var view;
       if (typeof options2 === "function") {
         done = options2;
@@ -21712,7 +21282,7 @@ var require_application = __commonJS({
       return server.listen.apply(server, args);
     };
     function logerror(err) {
-      if (this.get("env") !== "test") console.error(err);
+      if (this.get("env") !== "test") console.error(err.stack || err.toString());
     }
     function tryRender(view, options2, callback) {
       try {
@@ -21724,194 +21294,42 @@ var require_application = __commonJS({
   }
 });
 
-// ../canvas-agent/node_modules/negotiator/node_modules/content-type/dist/index.js
-var require_dist5 = __commonJS({
-  "../canvas-agent/node_modules/negotiator/node_modules/content-type/dist/index.js"(exports2) {
-    "use strict";
-    Object.defineProperty(exports2, "__esModule", { value: true });
-    exports2.format = format2;
-    exports2.parse = parse4;
-    var TEXT_REGEXP = /^[\u0009\u0020-\u007e\u0080-\u00ff]*$/;
-    var TOKEN_REGEXP = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/;
-    var QUOTE_REGEXP = /[\\"]/g;
-    var TYPE_REGEXP = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+\/[!#$%&'*+.^_`|~0-9A-Za-z-]+$/;
-    var NullObject = /* @__PURE__ */ (() => {
-      const C = function() {
-      };
-      C.prototype = /* @__PURE__ */ Object.create(null);
-      return C;
-    })();
-    function format2(obj) {
-      const { type, parameters } = obj;
-      if (!type || !TYPE_REGEXP.test(type)) {
-        throw new TypeError(`Invalid type: ${type}`);
-      }
-      let result = type;
-      if (parameters) {
-        for (const param of Object.keys(parameters)) {
-          if (!TOKEN_REGEXP.test(param)) {
-            throw new TypeError(`Invalid parameter name: ${param}`);
-          }
-          result += `; ${param}=${qstring(parameters[param])}`;
-        }
-      }
-      return result;
-    }
-    function parse4(header, options2) {
-      const stopChar = options2?.comma === true ? COMMA : 65536;
-      const len = header.length;
-      let index = skipOWS(header, options2?.start ?? 0, len);
-      const valueStart = index;
-      index = skipValue(header, index, len, stopChar);
-      const valueEnd = trailingOWS(header, valueStart, index);
-      const type = header.slice(valueStart, valueEnd).toLowerCase();
-      if (options2?.parameters === false) {
-        return { type, index, parameters: new NullObject() };
-      }
-      return parseParameters(header, type, index, len, stopChar);
-    }
-    var SP = 32;
-    var HTAB = 9;
-    var SEMI = 59;
-    var EQ = 61;
-    var DQUOTE = 34;
-    var BSLASH = 92;
-    var COMMA = 44;
-    function parseParameters(header, type, index, len, stopChar) {
-      const parameters = new NullObject();
-      parameter: while (index < len) {
-        if (header.charCodeAt(index) === stopChar)
-          break;
-        index = skipOWS(header, index + 1, len);
-        const keyStart = index;
-        while (index < len) {
-          const code = header.charCodeAt(index);
-          if (code === stopChar)
-            break parameter;
-          if (code === SEMI)
-            continue parameter;
-          if (code === EQ) {
-            const keyEnd = trailingOWS(header, keyStart, index);
-            const key = header.slice(keyStart, keyEnd).toLowerCase();
-            index = skipOWS(header, index + 1, len);
-            if (index < len && header.charCodeAt(index) === DQUOTE) {
-              index++;
-              let value = "";
-              while (index < len) {
-                const code2 = header.charCodeAt(index++);
-                if (code2 === DQUOTE) {
-                  index = skipValue(header, index, len, stopChar);
-                  if (parameters[key] === void 0)
-                    parameters[key] = value;
-                  break;
-                }
-                if (code2 === BSLASH && index < len) {
-                  value += header[index++];
-                  continue;
-                }
-                value += String.fromCharCode(code2);
-              }
-              continue parameter;
-            }
-            const valueStart = index;
-            index = skipValue(header, index, len, stopChar);
-            if (parameters[key] === void 0) {
-              const valueEnd = trailingOWS(header, valueStart, index);
-              parameters[key] = header.slice(valueStart, valueEnd);
-            }
-            continue parameter;
-          }
-          index++;
-        }
-      }
-      return { type, index, parameters };
-    }
-    function skipValue(str2, index, len, stopChar) {
-      while (index < len) {
-        const code = str2.charCodeAt(index);
-        if (code === SEMI || code === stopChar)
-          break;
-        index++;
-      }
-      return index;
-    }
-    function skipOWS(header, index, len) {
-      while (index < len) {
-        const char = header.charCodeAt(index);
-        if (char !== SP && char !== HTAB)
-          break;
-        index++;
-      }
-      return index;
-    }
-    function trailingOWS(header, start, end) {
-      while (end > start) {
-        const char = header.charCodeAt(end - 1);
-        if (char !== SP && char !== HTAB)
-          break;
-        end--;
-      }
-      return end;
-    }
-    function qstring(str2) {
-      if (TOKEN_REGEXP.test(str2))
-        return str2;
-      if (TEXT_REGEXP.test(str2))
-        return `"${str2.replace(QUOTE_REGEXP, "\\$&")}"`;
-      throw new TypeError(`Invalid parameter value: ${str2}`);
-    }
-  }
-});
-
-// ../canvas-agent/node_modules/negotiator/lib/accept.js
-var require_accept = __commonJS({
-  "../canvas-agent/node_modules/negotiator/lib/accept.js"(exports2, module2) {
-    "use strict";
-    var contentType = require_dist5();
-    module2.exports = parseAccept;
-    function parseAccept(header) {
-      var values = [];
-      var index = 0;
-      while (index < header.length) {
-        var start = skipOptionalWhitespace(header, index);
-        var parsed = contentType.parse(header, { comma: true, start });
-        parsed.type = header.slice(start, start + parsed.type.length);
-        values.push(parsed);
-        index = parsed.index + 1;
-      }
-      return values;
-    }
-    function skipOptionalWhitespace(header, index) {
-      var cursor = index;
-      while (header.charCodeAt(cursor) === 32 || header.charCodeAt(cursor) === 9) {
-        cursor++;
-      }
-      return cursor;
-    }
-  }
-});
-
 // ../canvas-agent/node_modules/negotiator/lib/charset.js
 var require_charset = __commonJS({
   "../canvas-agent/node_modules/negotiator/lib/charset.js"(exports2, module2) {
     "use strict";
-    var parseAccept = require_accept();
     module2.exports = preferredCharsets;
     module2.exports.preferredCharsets = preferredCharsets;
+    var simpleCharsetRegExp = /^\s*([^\s;]+)\s*(?:;(.*))?$/;
     function parseAcceptCharset(accept) {
-      var accepts = parseAccept(accept);
+      var accepts = accept.split(",");
       for (var i = 0, j = 0; i < accepts.length; i++) {
-        var charset = formatCharset(accepts[i], i);
-        if (charset) accepts[j++] = charset;
+        var charset = parseCharset(accepts[i].trim(), i);
+        if (charset) {
+          accepts[j++] = charset;
+        }
       }
       accepts.length = j;
       return accepts;
     }
-    function formatCharset(parsed, i) {
-      if (!parsed.type) return null;
+    function parseCharset(str2, i) {
+      var match = simpleCharsetRegExp.exec(str2);
+      if (!match) return null;
+      var charset = match[1];
+      var q = 1;
+      if (match[2]) {
+        var params = match[2].split(";");
+        for (var j = 0; j < params.length; j++) {
+          var p = params[j].trim().split("=");
+          if (p[0] === "q") {
+            q = parseFloat(p[1]);
+            break;
+          }
+        }
+      }
       return {
-        charset: parsed.type,
-        q: parsed.parameters.q ? parseFloat(parsed.parameters.q) : 1,
+        charset,
+        q,
         i
       };
     }
@@ -21967,15 +21385,15 @@ var require_charset = __commonJS({
 var require_encoding = __commonJS({
   "../canvas-agent/node_modules/negotiator/lib/encoding.js"(exports2, module2) {
     "use strict";
-    var parseAccept = require_accept();
     module2.exports = preferredEncodings;
     module2.exports.preferredEncodings = preferredEncodings;
+    var simpleEncodingRegExp = /^\s*([^\s;]+)\s*(?:;(.*))?$/;
     function parseAcceptEncoding(accept) {
-      var accepts = parseAccept(accept);
+      var accepts = accept.split(",");
       var hasIdentity = false;
       var minQuality = 1;
       for (var i = 0, j = 0; i < accepts.length; i++) {
-        var encoding = formatEncoding(accepts[i], i);
+        var encoding = parseEncoding(accepts[i].trim(), i);
         if (encoding) {
           accepts[j++] = encoding;
           hasIdentity = hasIdentity || specify("identity", encoding);
@@ -21992,11 +21410,24 @@ var require_encoding = __commonJS({
       accepts.length = j;
       return accepts;
     }
-    function formatEncoding(parsed, i) {
-      if (!parsed.type) return null;
+    function parseEncoding(str2, i) {
+      var match = simpleEncodingRegExp.exec(str2);
+      if (!match) return null;
+      var encoding = match[1];
+      var q = 1;
+      if (match[2]) {
+        var params = match[2].split(";");
+        for (var j = 0; j < params.length; j++) {
+          var p = params[j].trim().split("=");
+          if (p[0] === "q") {
+            q = parseFloat(p[1]);
+            break;
+          }
+        }
+      }
       return {
-        encoding: parsed.type,
-        q: parsed.parameters.q ? parseFloat(parsed.parameters.q) : 1,
+        encoding,
+        q,
         i
       };
     }
@@ -22067,30 +21498,41 @@ var require_encoding = __commonJS({
 var require_language = __commonJS({
   "../canvas-agent/node_modules/negotiator/lib/language.js"(exports2, module2) {
     "use strict";
-    var contentType = require_dist5();
-    var parseAccept = require_accept();
     module2.exports = preferredLanguages;
     module2.exports.preferredLanguages = preferredLanguages;
+    var simpleLanguageRegExp = /^\s*([^\s\-;]+)(?:-([^\s;]+))?\s*(?:;(.*))?$/;
     function parseAcceptLanguage(accept) {
-      var accepts = parseAccept(accept);
+      var accepts = accept.split(",");
       for (var i = 0, j = 0; i < accepts.length; i++) {
-        var language = formatLanguage(accepts[i], i);
-        if (language) accepts[j++] = language;
+        var language = parseLanguage(accepts[i].trim(), i);
+        if (language) {
+          accepts[j++] = language;
+        }
       }
       accepts.length = j;
       return accepts;
     }
-    function formatLanguage(parsed, i) {
-      if (!parsed.type) return null;
-      var hyphen = parsed.type.indexOf("-");
-      var prefix = hyphen === -1 ? parsed.type : parsed.type.slice(0, hyphen);
-      var suffix = hyphen === -1 ? void 0 : parsed.type.slice(hyphen + 1);
+    function parseLanguage(str2, i) {
+      var match = simpleLanguageRegExp.exec(str2);
+      if (!match) return null;
+      var prefix = match[1];
+      var suffix = match[2];
+      var full = prefix;
+      if (suffix) full += "-" + suffix;
+      var q = 1;
+      if (match[3]) {
+        var params = match[3].split(";");
+        for (var j = 0; j < params.length; j++) {
+          var p = params[j].split("=");
+          if (p[0] === "q") q = parseFloat(p[1]);
+        }
+      }
       return {
         prefix,
         suffix,
-        q: parsed.parameters.q ? parseFloat(parsed.parameters.q) : 1,
+        q,
         i,
-        full: parsed.type
+        full
       };
     }
     function getLanguagePriority(language, accepted, index) {
@@ -22104,7 +21546,7 @@ var require_language = __commonJS({
       return priority;
     }
     function specify(language, spec, index) {
-      var p = formatLanguage(contentType.parse(language), 0);
+      var p = parseLanguage(language);
       if (!p) return null;
       var s = 0;
       if (spec.full.toLowerCase() === p.full.toLowerCase()) {
@@ -22151,28 +21593,45 @@ var require_language = __commonJS({
 var require_mediaType = __commonJS({
   "../canvas-agent/node_modules/negotiator/lib/mediaType.js"(exports2, module2) {
     "use strict";
-    var contentType = require_dist5();
-    var parseAcceptHeader = require_accept();
     module2.exports = preferredMediaTypes;
     module2.exports.preferredMediaTypes = preferredMediaTypes;
+    var simpleMediaTypeRegExp = /^\s*([^\s\/;]+)\/([^;\s]+)\s*(?:;(.*))?$/;
     function parseAccept(accept) {
-      var accepts = parseAcceptHeader(accept);
+      var accepts = splitMediaTypes(accept);
       for (var i = 0, j = 0; i < accepts.length; i++) {
-        var mediaType = formatMediaType(accepts[i], i);
-        if (mediaType) accepts[j++] = mediaType;
+        var mediaType = parseMediaType(accepts[i].trim(), i);
+        if (mediaType) {
+          accepts[j++] = mediaType;
+        }
       }
       accepts.length = j;
       return accepts;
     }
-    function formatMediaType(parsed, i) {
-      var slash = parsed.type.indexOf("/");
-      if (slash === -1) return null;
-      var q = parsed.parameters.q ? parseFloat(parsed.parameters.q) : 1;
-      delete parsed.parameters.q;
+    function parseMediaType(str2, i) {
+      var match = simpleMediaTypeRegExp.exec(str2);
+      if (!match) return null;
+      var params = /* @__PURE__ */ Object.create(null);
+      var q = 1;
+      var subtype = match[2];
+      var type = match[1];
+      if (match[3]) {
+        var kvps = splitParameters(match[3]).map(splitKeyValuePair);
+        for (var j = 0; j < kvps.length; j++) {
+          var pair = kvps[j];
+          var key = pair[0].toLowerCase();
+          var val = pair[1];
+          var value = val && val[0] === '"' && val[val.length - 1] === '"' ? val.slice(1, -1) : val;
+          if (key === "q") {
+            q = parseFloat(value);
+            break;
+          }
+          params[key] = value;
+        }
+      }
       return {
-        type: parsed.type.slice(0, slash),
-        subtype: parsed.type.slice(slash + 1),
-        params: parsed.parameters,
+        type,
+        subtype,
+        params,
         q,
         i
       };
@@ -22188,7 +21647,7 @@ var require_mediaType = __commonJS({
       return priority;
     }
     function specify(type, spec, index) {
-      var p = formatMediaType(contentType.parse(type), 0);
+      var p = parseMediaType(type);
       var s = 0;
       if (!p) {
         return null;
@@ -22240,6 +21699,54 @@ var require_mediaType = __commonJS({
     }
     function isQuality(spec) {
       return spec.q > 0;
+    }
+    function quoteCount(string3) {
+      var count = 0;
+      var index = 0;
+      while ((index = string3.indexOf('"', index)) !== -1) {
+        count++;
+        index++;
+      }
+      return count;
+    }
+    function splitKeyValuePair(str2) {
+      var index = str2.indexOf("=");
+      var key;
+      var val;
+      if (index === -1) {
+        key = str2;
+      } else {
+        key = str2.slice(0, index);
+        val = str2.slice(index + 1);
+      }
+      return [key, val];
+    }
+    function splitMediaTypes(accept) {
+      var accepts = accept.split(",");
+      for (var i = 1, j = 0; i < accepts.length; i++) {
+        if (quoteCount(accepts[j]) % 2 == 0) {
+          accepts[++j] = accepts[i];
+        } else {
+          accepts[j] += "," + accepts[i];
+        }
+      }
+      accepts.length = j + 1;
+      return accepts;
+    }
+    function splitParameters(str2) {
+      var parameters = str2.split(";");
+      for (var i = 1, j = 0; i < parameters.length; i++) {
+        if (quoteCount(parameters[j]) % 2 == 0) {
+          parameters[++j] = parameters[i];
+        } else {
+          parameters[j] += ";" + parameters[i];
+        }
+      }
+      parameters.length = j + 1;
+      for (var i = 0; i < parameters.length; i++) {
+        parameters[i] = parameters[i].trim();
+      }
+      return parameters;
     }
   }
 });
@@ -22470,27 +21977,19 @@ var require_range_parser = __commonJS({
       var ranges = [];
       ranges.type = str2.slice(0, index);
       for (var i = 0; i < arr.length; i++) {
-        var indexOf = arr[i].indexOf("-");
-        if (indexOf === -1) {
-          return -2;
-        }
-        var startStr = arr[i].slice(0, indexOf).trim();
-        var endStr = arr[i].slice(indexOf + 1).trim();
-        var start = parsePos(startStr);
-        var end = parsePos(endStr);
-        if (startStr.length === 0) {
+        var range = arr[i].split("-");
+        var start = parseInt(range[0], 10);
+        var end = parseInt(range[1], 10);
+        if (isNaN(start)) {
           start = size - end;
           end = size - 1;
-        } else if (endStr.length === 0) {
+        } else if (isNaN(end)) {
           end = size - 1;
         }
         if (end > size - 1) {
           end = size - 1;
         }
-        if (isNaN(start) || isNaN(end)) {
-          return -2;
-        }
-        if (start > end || start < 0) {
+        if (isNaN(start) || isNaN(end) || start > end || start < 0) {
           continue;
         }
         ranges.push({
@@ -22502,10 +22001,6 @@ var require_range_parser = __commonJS({
         return -1;
       }
       return options2 && options2.combine ? combineRanges(ranges) : ranges;
-    }
-    function parsePos(str2) {
-      if (/^\d+$/.test(str2)) return Number(str2);
-      return NaN;
     }
     function combineRanges(ranges) {
       var ordered = ranges.map(mapWithIndex).sort(sortByRangeStart);
@@ -22584,9 +22079,9 @@ var require_request = __commonJS({
       var accept = accepts(this);
       return accept.encodings.apply(accept, arguments);
     };
-    req.acceptsCharsets = function(...charsets) {
-      const accept = accepts(this);
-      return accept.charsets(...charsets);
+    req.acceptsCharsets = function() {
+      var accept = accepts(this);
+      return accept.charsets.apply(accept, arguments);
     };
     req.acceptsLanguages = function(...languages) {
       return accepts(this).languages(...languages);
@@ -22644,7 +22139,7 @@ var require_request = __commonJS({
       var subdomains2 = !isIP(hostname2) ? hostname2.split(".").reverse() : [hostname2];
       return subdomains2.slice(offset);
     });
-    defineGetter(req, "path", function path10() {
+    defineGetter(req, "path", function path11() {
       return parse4(this).pathname;
     });
     defineGetter(req, "host", function host() {
@@ -22653,7 +22148,7 @@ var require_request = __commonJS({
       if (!val || !trust(this.socket.remoteAddress, 0)) {
         val = this.get("Host");
       } else if (val.indexOf(",") !== -1) {
-        val = val.substring(0, val.indexOf(",")).trimEnd();
+        val = val.substring(0, val.indexOf(",")).trimRight();
       }
       return val || void 0;
     });
@@ -22668,7 +22163,7 @@ var require_request = __commonJS({
       var method = this.method;
       var res = this.res;
       var status = res.statusCode;
-      if ("GET" !== method && "HEAD" !== method && "QUERY" !== method) return false;
+      if ("GET" !== method && "HEAD" !== method) return false;
       if (status >= 200 && status < 300 || 304 === status) {
         return fresh(this.headers, {
           "etag": res.get("ETag"),
@@ -22694,270 +22189,181 @@ var require_request = __commonJS({
   }
 });
 
-// ../canvas-agent/node_modules/content-disposition/dist/index.js
-var require_dist6 = __commonJS({
-  "../canvas-agent/node_modules/content-disposition/dist/index.js"(exports2) {
+// ../canvas-agent/node_modules/content-disposition/index.js
+var require_content_disposition = __commonJS({
+  "../canvas-agent/node_modules/content-disposition/index.js"(exports2, module2) {
     "use strict";
-    Object.defineProperty(exports2, "__esModule", { value: true });
-    exports2.create = create;
-    exports2.parse = parse4;
-    exports2.decodeExtended = decodeExtended;
-    exports2.format = format2;
-    exports2.encodeExtended = encodeExtended;
-    var NullObject = /* @__PURE__ */ (() => {
-      const C = function() {
-      };
-      C.prototype = /* @__PURE__ */ Object.create(null);
-      return C;
-    })();
-    function create(filename, options2) {
-      const type = options2?.type || "attachment";
-      const parameters = createParameters(filename, options2?.fallback);
-      return format2({ type, parameters }, { extended: false });
-    }
-    var SP = 32;
-    var HTAB = 9;
-    var SEMI = 59;
-    var EQ = 61;
-    var DQUOTE = 34;
-    var BSLASH = 92;
-    var ASTERISK = 42;
-    function parse4(header, options2) {
-      const len = header.length;
-      const multipart = options2?.multipart === true;
-      const extended = options2?.extended !== false;
-      let index = skipOWS(header, 0, header.length);
-      const typeStart = index;
-      index = parseToken(header, index, len);
-      const typeEnd = trailingOWS(header, typeStart, index);
-      const type = header.slice(typeStart, typeEnd).toLowerCase();
-      const parameters = new NullObject();
-      parameter: while (index < len) {
-        index = skipOWS(header, index + 1, len);
-        const keyStart = index;
-        while (index < len) {
-          const char = header.charCodeAt(index);
-          if (char === SEMI)
-            continue parameter;
-          if (char === EQ) {
-            const keyEnd = trailingOWS(header, keyStart, index);
-            const key = header.slice(keyStart, keyEnd).toLowerCase();
-            index = skipOWS(header, index + 1, len);
-            if (index < len && header.charCodeAt(index) === DQUOTE) {
-              index++;
-              let value2 = "";
-              if (multipart) {
-                while (index < len) {
-                  const code = header.charCodeAt(index++);
-                  if (code === DQUOTE) {
-                    index = parseToken(header, index, len);
-                    if (parameters[key] === void 0)
-                      parameters[key] = value2;
-                    break;
-                  }
-                  if (code === /* % */
-                  37 && index + 1 < len) {
-                    const code2 = header.charCodeAt(index);
-                    const code3 = header.charCodeAt(index + 1);
-                    if (code2 === 50 && code3 === 50) {
-                      value2 += '"';
-                      index += 2;
-                      continue;
-                    }
-                    if (code2 === 48) {
-                      if (code3 === 100 || code3 === 68) {
-                        value2 += "\r";
-                        index += 2;
-                        continue;
-                      }
-                      if (code3 === 97 || code3 === 65) {
-                        value2 += "\n";
-                        index += 2;
-                        continue;
-                      }
-                    }
-                  }
-                  value2 += String.fromCharCode(code);
-                }
-              } else {
-                while (index < len) {
-                  const code = header.charCodeAt(index++);
-                  if (code === DQUOTE) {
-                    index = parseToken(header, index, len);
-                    if (parameters[key] === void 0)
-                      parameters[key] = value2;
-                    break;
-                  }
-                  if (code === BSLASH && index < len) {
-                    value2 += header[index++];
-                    continue;
-                  }
-                  value2 += String.fromCharCode(code);
-                }
-              }
-              continue parameter;
-            }
-            const valueStart = index;
-            index = parseToken(header, index, len);
-            const valueEnd = trailingOWS(header, valueStart, index);
-            const value = header.slice(valueStart, valueEnd);
-            if (parameters[key] === void 0) {
-              parameters[key] = value;
-              if (extended && key.charCodeAt(key.length - 1) === ASTERISK) {
-                const normalizedKey = key.slice(0, -1);
-                const decoded = decodeExtended(value);
-                if (decoded !== void 0)
-                  parameters[normalizedKey] = decoded;
-              }
-            }
-            continue parameter;
-          }
-          index++;
-        }
-      }
-      return { type, parameters };
-    }
+    module2.exports = contentDisposition;
+    module2.exports.parse = parse4;
+    var utf8Decoder = new TextDecoder("utf-8");
     var ENCODE_URL_ATTR_CHAR_REGEXP = /[\x00-\x20"'()*,/:;<=>?@[\\\]{}\x7f]/g;
-    var NON_ASCII_REGEXP = /[^\x20-\x7e]/g;
-    var QUOTE_REGEXP = /[\\"]/g;
-    var INVALID_FILENAME_REGEXP = /%[0-9A-Fa-f]{2}/;
-    var TEXT_REGEXP = /^[\x20-\x7e\x80-\xff]*$/;
-    var ASCII_TEXT_REGEXP = /^[\x20-\x7e]*$/;
+    var NON_LATIN1_REGEXP = /[^\x20-\x7e\xa0-\xff]/g;
+    var QESC_REGEXP = /\\([\u0000-\u007f])/g;
+    var QUOTE_REGEXP = /([\\"])/g;
+    var PARAM_REGEXP = /;[\x09\x20]*([!#$%&'*+.0-9A-Z^_`a-z|~-]+)[\x09\x20]*=[\x09\x20]*("(?:[\x20!\x23-\x5b\x5d-\x7e\x80-\xff]|\\[\x20-\x7e])*"|[!#$%&'*+.0-9A-Z^_`a-z|~-]+)[\x09\x20]*/g;
+    var TEXT_REGEXP = /^[\x20-\x7e\x80-\xff]+$/;
     var TOKEN_REGEXP = /^[!#$%&'*+.0-9A-Z^_`a-z|~-]+$/;
-    function createParameters(filename, fallback = true) {
-      if (filename === void 0)
-        return;
-      if (typeof fallback === "string") {
-        if (!ASCII_TEXT_REGEXP.test(fallback)) {
-          throw new TypeError("Fallback must be valid US-ASCII: " + fallback);
-        }
-        if (fallback === filename)
-          return { filename };
-        return { filename: fallback, "filename*": encodeExtended(filename) };
-      }
-      if (ASCII_TEXT_REGEXP.test(filename) && !INVALID_FILENAME_REGEXP.test(filename)) {
-        return { filename };
-      }
-      if (fallback === false) {
-        return { "filename*": encodeExtended(filename) };
-      }
-      return {
-        filename: getAscii(filename),
-        "filename*": encodeExtended(filename)
-      };
+    var EXT_VALUE_REGEXP = /^([A-Za-z0-9!#$%&+\-^_`{}~]+)'(?:[A-Za-z]{2,3}(?:-[A-Za-z]{3}){0,3}|[A-Za-z]{4,8}|)'((?:%[0-9A-Fa-f]{2}|[A-Za-z0-9!#$&+.^_`|~-])+)$/;
+    var DISPOSITION_TYPE_REGEXP = /^([!#$%&'*+.0-9A-Z^_`a-z|~-]+)[\x09\x20]*(?:$|;)/;
+    function contentDisposition(filename, options2) {
+      var opts = options2 || {};
+      var type = opts.type || "attachment";
+      var params = createparams(filename, opts.fallback);
+      return format2(new ContentDisposition(type, params));
     }
-    function decodeExtended(str2) {
-      const charsetEnd = str2.indexOf("'");
-      if (charsetEnd <= 0) {
-        return void 0;
+    function createparams(filename, fallback) {
+      if (filename === void 0) {
+        return;
       }
-      const languageEnd = str2.indexOf("'", charsetEnd + 1);
-      if (languageEnd === -1) {
-        return void 0;
+      var params = {};
+      if (typeof filename !== "string") {
+        throw new TypeError("filename must be a string");
       }
-      const charset = str2.slice(0, charsetEnd).toLowerCase();
-      const encoded = str2.slice(languageEnd + 1);
+      if (fallback === void 0) {
+        fallback = true;
+      }
+      if (typeof fallback !== "string" && typeof fallback !== "boolean") {
+        throw new TypeError("fallback must be a string or boolean");
+      }
+      if (typeof fallback === "string" && NON_LATIN1_REGEXP.test(fallback)) {
+        throw new TypeError("fallback must be ISO-8859-1 string");
+      }
+      var name = basename(filename);
+      var isQuotedString = TEXT_REGEXP.test(name);
+      var fallbackName = typeof fallback !== "string" ? fallback && getlatin1(name) : basename(fallback);
+      var hasFallback = typeof fallbackName === "string" && fallbackName !== name;
+      if (hasFallback || !isQuotedString || hasHexEscape(name)) {
+        params["filename*"] = name;
+      }
+      if (isQuotedString || hasFallback) {
+        params.filename = hasFallback ? fallbackName : name;
+      }
+      return params;
+    }
+    function format2(obj) {
+      var parameters = obj.parameters;
+      var type = obj.type;
+      if (!type || typeof type !== "string" || !TOKEN_REGEXP.test(type)) {
+        throw new TypeError("invalid type");
+      }
+      var string3 = String(type).toLowerCase();
+      if (parameters && typeof parameters === "object") {
+        var param;
+        var params = Object.keys(parameters).sort();
+        for (var i = 0; i < params.length; i++) {
+          param = params[i];
+          var val = param.slice(-1) === "*" ? ustring(parameters[param]) : qstring(parameters[param]);
+          string3 += "; " + param + "=" + val;
+        }
+      }
+      return string3;
+    }
+    function decodefield(str2) {
+      const match = EXT_VALUE_REGEXP.exec(str2);
+      if (!match) {
+        throw new TypeError("invalid extended field value");
+      }
+      const charset = match[1].toLowerCase();
+      const encoded = match[2];
       switch (charset) {
         case "iso-8859-1": {
-          return decodeHexEscapes(encoded);
+          const binary = decodeHexEscapes(encoded);
+          return getlatin1(binary);
         }
         case "utf-8":
         case "utf8": {
-          return tryDecodeURIComponent(encoded);
+          try {
+            return decodeURIComponent(encoded);
+          } catch {
+            const binary = decodeHexEscapes(encoded);
+            const bytes = new Uint8Array(binary.length);
+            for (let idx = 0; idx < binary.length; idx++) {
+              bytes[idx] = binary.charCodeAt(idx);
+            }
+            return utf8Decoder.decode(bytes);
+          }
         }
       }
-      return void 0;
+      throw new TypeError("unsupported charset in extended field");
     }
-    function tryDecodeURIComponent(str2) {
-      try {
-        return decodeURIComponent(str2);
-      } catch {
-        return void 0;
-      }
+    function getlatin1(val) {
+      return String(val).replace(NON_LATIN1_REGEXP, "?");
     }
-    function parseToken(str2, index, len) {
-      while (index < len) {
-        const char = str2.charCodeAt(index);
-        if (char === SEMI)
-          break;
-        index++;
+    function parse4(string3) {
+      if (!string3 || typeof string3 !== "string") {
+        throw new TypeError("argument string is required");
       }
-      return index;
-    }
-    function skipOWS(str2, index, len) {
-      while (index < len) {
-        const char = str2.charCodeAt(index);
-        if (char !== SP && char !== HTAB)
-          break;
-        index++;
+      var match = DISPOSITION_TYPE_REGEXP.exec(string3);
+      if (!match) {
+        throw new TypeError("invalid type format");
       }
-      return index;
-    }
-    function trailingOWS(str2, start, end) {
-      while (end > start) {
-        const char = str2.charCodeAt(end - 1);
-        if (char !== SP && char !== HTAB)
-          break;
-        end--;
-      }
-      return end;
-    }
-    function format2(obj, options2) {
-      const { type, parameters } = obj;
-      const multipart = options2?.multipart === true;
-      const extended = options2?.extended !== false;
-      if (!type || !TOKEN_REGEXP.test(type)) {
-        throw new TypeError("Invalid type: " + type);
-      }
-      let result = type;
-      if (parameters) {
-        for (const param of Object.keys(parameters)) {
-          const value = parameters[param];
-          if (!TOKEN_REGEXP.test(param)) {
-            throw new TypeError("Invalid parameter name: " + param);
-          }
-          if (multipart) {
-            result += "; " + param + "=" + qmultipart(value);
-            continue;
-          }
-          if (TOKEN_REGEXP.test(value)) {
-            result += "; " + param + "=" + value;
-            continue;
-          }
-          if (TEXT_REGEXP.test(value)) {
-            result += "; " + param + "=" + qstring(value);
-            continue;
-          }
-          if (!extended) {
-            throw new TypeError("Invalid parameter value: " + value);
-          }
-          result += "; " + param + "*=" + encodeExtended(value);
+      var index = match[0].length;
+      var type = match[1].toLowerCase();
+      var key;
+      var names = [];
+      var params = {};
+      var value;
+      index = PARAM_REGEXP.lastIndex = match[0].slice(-1) === ";" ? index - 1 : index;
+      while (match = PARAM_REGEXP.exec(string3)) {
+        if (match.index !== index) {
+          throw new TypeError("invalid parameter format");
         }
+        index += match[0].length;
+        key = match[1].toLowerCase();
+        value = match[2];
+        if (names.indexOf(key) !== -1) {
+          throw new TypeError("invalid duplicate parameter");
+        }
+        names.push(key);
+        if (key.indexOf("*") + 1 === key.length) {
+          key = key.slice(0, -1);
+          value = decodefield(value);
+          params[key] = value;
+          continue;
+        }
+        if (typeof params[key] === "string") {
+          continue;
+        }
+        if (value[0] === '"') {
+          value = value.slice(1, -1).replace(QESC_REGEXP, "$1");
+        }
+        params[key] = value;
       }
-      return result;
-    }
-    function getAscii(val) {
-      return val.replace(NON_ASCII_REGEXP, "?");
+      if (index !== -1 && index !== string3.length) {
+        throw new TypeError("invalid parameter format");
+      }
+      return new ContentDisposition(type, params);
     }
     function pencode(char) {
-      return "%" + char.charCodeAt(0).toString(16).toUpperCase();
+      return "%" + String(char).charCodeAt(0).toString(16).toUpperCase();
     }
-    function qstring(str2) {
-      return '"' + str2.replace(QUOTE_REGEXP, "\\$&") + '"';
+    function qstring(val) {
+      var str2 = String(val);
+      return '"' + str2.replace(QUOTE_REGEXP, "\\$1") + '"';
     }
-    function qmultipart(str2) {
-      return '"' + str2.replace(/[\n\r"]/g, multipartEscape) + '"';
-    }
-    function multipartEscape(char) {
-      if (char === "\n")
-        return "%0A";
-      if (char === "\r")
-        return "%0D";
-      return "%22";
-    }
-    function encodeExtended(str2) {
-      const encoded = encodeURIComponent(str2).replace(ENCODE_URL_ATTR_CHAR_REGEXP, pencode);
+    function ustring(val) {
+      var str2 = String(val);
+      var encoded = encodeURIComponent(str2).replace(ENCODE_URL_ATTR_CHAR_REGEXP, pencode);
       return "UTF-8''" + encoded;
+    }
+    function ContentDisposition(type, parameters) {
+      this.type = type;
+      this.parameters = parameters;
+    }
+    function basename(path11) {
+      const normalized = path11.replaceAll("\\", "/");
+      let end = normalized.length;
+      while (end > 0 && normalized[end - 1] === "/") {
+        end--;
+      }
+      if (end === 0) {
+        return "";
+      }
+      let start = end - 1;
+      while (start >= 0 && normalized[start] !== "/") {
+        start--;
+      }
+      return normalized.slice(start + 1, end);
     }
     function isHexDigit(char) {
       const code = char.charCodeAt(0);
@@ -22965,10 +22371,19 @@ var require_dist6 = __commonJS({
       code >= 65 && code <= 70 || // A-F
       code >= 97 && code <= 102;
     }
+    function hasHexEscape(str2) {
+      const maxIndex = str2.length - 3;
+      let lastIndex = -1;
+      while ((lastIndex = str2.indexOf("%", lastIndex + 1)) !== -1 && lastIndex <= maxIndex) {
+        if (isHexDigit(str2[lastIndex + 1]) && isHexDigit(str2[lastIndex + 2])) {
+          return true;
+        }
+      }
+      return false;
+    }
     function decodeHexEscapes(str2) {
       const firstEscape = str2.indexOf("%");
-      if (firstEscape === -1)
-        return str2;
+      if (firstEscape === -1) return str2;
       let result = str2.slice(0, firstEscape);
       for (let idx = firstEscape; idx < str2.length; idx++) {
         if (str2[idx] === "%" && idx + 2 < str2.length && isHexDigit(str2[idx + 1]) && isHexDigit(str2[idx + 2])) {
@@ -23177,32 +22592,32 @@ var require_send = __commonJS({
     var escapeHtml = require_escape_html();
     var etag = require_etag();
     var fresh = require_fresh();
-    var fs8 = __require("fs");
+    var fs9 = __require("fs");
     var mime = require_mime_types();
     var ms = require_ms();
     var onFinished = require_on_finished();
     var parseRange = require_range_parser();
-    var path10 = __require("path");
+    var path11 = __require("path");
     var statuses = require_statuses();
     var Stream = __require("stream");
     var util2 = __require("util");
-    var extname = path10.extname;
-    var join = path10.join;
-    var normalize = path10.normalize;
-    var resolve = path10.resolve;
-    var sep = path10.sep;
+    var extname = path11.extname;
+    var join = path11.join;
+    var normalize = path11.normalize;
+    var resolve = path11.resolve;
+    var sep = path11.sep;
     var BYTES_RANGE_REGEXP = /^ *bytes=/;
     var MAX_MAXAGE = 60 * 60 * 24 * 365 * 1e3;
     var UP_PATH_REGEXP = /(?:^|[\\/])\.\.(?:[\\/]|$)/;
     module2.exports = send;
-    function send(req, path11, options2) {
-      return new SendStream(req, path11, options2);
+    function send(req, path12, options2) {
+      return new SendStream(req, path12, options2);
     }
-    function SendStream(req, path11, options2) {
+    function SendStream(req, path12, options2) {
       Stream.call(this);
       var opts = options2 || {};
       this.options = opts;
-      this.path = path11;
+      this.path = path12;
       this.req = req;
       this._acceptRanges = opts.acceptRanges !== void 0 ? Boolean(opts.acceptRanges) : true;
       this._cacheControl = opts.cacheControl !== void 0 ? Boolean(opts.cacheControl) : true;
@@ -23316,10 +22731,10 @@ var require_send = __commonJS({
       var lastModified = this.res.getHeader("Last-Modified");
       return parseHttpDate(lastModified) <= parseHttpDate(ifRange);
     };
-    SendStream.prototype.redirect = function redirect(path11) {
+    SendStream.prototype.redirect = function redirect(path12) {
       var res = this.res;
       if (hasListeners(this, "directory")) {
-        this.emit("directory", res, path11);
+        this.emit("directory", res, path12);
         return;
       }
       if (this.hasTrailingSlash()) {
@@ -23339,38 +22754,38 @@ var require_send = __commonJS({
     SendStream.prototype.pipe = function pipe2(res) {
       var root = this._root;
       this.res = res;
-      var path11 = decode(this.path);
-      if (path11 === -1) {
+      var path12 = decode(this.path);
+      if (path12 === -1) {
         this.error(400);
         return res;
       }
-      if (~path11.indexOf("\0")) {
+      if (~path12.indexOf("\0")) {
         this.error(400);
         return res;
       }
       var parts;
       if (root !== null) {
-        if (path11) {
-          path11 = normalize("." + sep + path11);
+        if (path12) {
+          path12 = normalize("." + sep + path12);
         }
-        if (UP_PATH_REGEXP.test(path11)) {
-          debug('malicious path "%s"', path11);
+        if (UP_PATH_REGEXP.test(path12)) {
+          debug('malicious path "%s"', path12);
           this.error(403);
           return res;
         }
-        parts = path11.split(sep);
-        path11 = normalize(join(root, path11));
+        parts = path12.split(sep);
+        path12 = normalize(join(root, path12));
       } else {
-        if (UP_PATH_REGEXP.test(path11)) {
-          debug('malicious path "%s"', path11);
+        if (UP_PATH_REGEXP.test(path12)) {
+          debug('malicious path "%s"', path12);
           this.error(403);
           return res;
         }
-        parts = normalize(path11).split(sep);
-        path11 = resolve(path11);
+        parts = normalize(path12).split(sep);
+        path12 = resolve(path12);
       }
       if (containsDotFile(parts)) {
-        debug('%s dotfile "%s"', this._dotfiles, path11);
+        debug('%s dotfile "%s"', this._dotfiles, path12);
         switch (this._dotfiles) {
           case "allow":
             break;
@@ -23384,13 +22799,13 @@ var require_send = __commonJS({
         }
       }
       if (this._index.length && this.hasTrailingSlash()) {
-        this.sendIndex(path11);
+        this.sendIndex(path12);
         return res;
       }
-      this.sendFile(path11);
+      this.sendFile(path12);
       return res;
     };
-    SendStream.prototype.send = function send2(path11, stat2) {
+    SendStream.prototype.send = function send2(path12, stat2) {
       var len = stat2.size;
       var options2 = this.options;
       var opts = {};
@@ -23402,9 +22817,9 @@ var require_send = __commonJS({
         this.headersAlreadySent();
         return;
       }
-      debug('pipe "%s"', path11);
-      this.setHeader(path11, stat2);
-      this.type(path11);
+      debug('pipe "%s"', path12);
+      this.setHeader(path12, stat2);
+      this.type(path12);
       if (this.isConditionalGET()) {
         if (this.isPreconditionFailure()) {
           this.error(412);
@@ -23453,30 +22868,30 @@ var require_send = __commonJS({
         res.end();
         return;
       }
-      this.stream(path11, opts);
+      this.stream(path12, opts);
     };
-    SendStream.prototype.sendFile = function sendFile(path11) {
+    SendStream.prototype.sendFile = function sendFile(path12) {
       var i = 0;
       var self2 = this;
-      debug('stat "%s"', path11);
-      fs8.stat(path11, function onstat(err, stat2) {
-        var pathEndsWithSep = path11[path11.length - 1] === sep;
-        if (err && err.code === "ENOENT" && !extname(path11) && !pathEndsWithSep) {
+      debug('stat "%s"', path12);
+      fs9.stat(path12, function onstat(err, stat2) {
+        var pathEndsWithSep = path12[path12.length - 1] === sep;
+        if (err && err.code === "ENOENT" && !extname(path12) && !pathEndsWithSep) {
           return next(err);
         }
         if (err) return self2.onStatError(err);
-        if (stat2.isDirectory()) return self2.redirect(path11);
+        if (stat2.isDirectory()) return self2.redirect(path12);
         if (pathEndsWithSep) return self2.error(404);
-        self2.emit("file", path11, stat2);
-        self2.send(path11, stat2);
+        self2.emit("file", path12, stat2);
+        self2.send(path12, stat2);
       });
       function next(err) {
         if (self2._extensions.length <= i) {
           return err ? self2.onStatError(err) : self2.error(404);
         }
-        var p = path11 + "." + self2._extensions[i++];
+        var p = path12 + "." + self2._extensions[i++];
         debug('stat "%s"', p);
-        fs8.stat(p, function(err2, stat2) {
+        fs9.stat(p, function(err2, stat2) {
           if (err2) return next(err2);
           if (stat2.isDirectory()) return next();
           self2.emit("file", p, stat2);
@@ -23484,7 +22899,7 @@ var require_send = __commonJS({
         });
       }
     };
-    SendStream.prototype.sendIndex = function sendIndex(path11) {
+    SendStream.prototype.sendIndex = function sendIndex(path12) {
       var i = -1;
       var self2 = this;
       function next(err) {
@@ -23492,9 +22907,9 @@ var require_send = __commonJS({
           if (err) return self2.onStatError(err);
           return self2.error(404);
         }
-        var p = join(path11, self2._index[i]);
+        var p = join(path12, self2._index[i]);
         debug('stat "%s"', p);
-        fs8.stat(p, function(err2, stat2) {
+        fs9.stat(p, function(err2, stat2) {
           if (err2) return next(err2);
           if (stat2.isDirectory()) return next();
           self2.emit("file", p, stat2);
@@ -23503,10 +22918,10 @@ var require_send = __commonJS({
       }
       next();
     };
-    SendStream.prototype.stream = function stream(path11, options2) {
+    SendStream.prototype.stream = function stream(path12, options2) {
       var self2 = this;
       var res = this.res;
-      var stream2 = fs8.createReadStream(path11, options2);
+      var stream2 = fs9.createReadStream(path12, options2);
       this.emit("stream", stream2);
       stream2.pipe(res);
       function cleanup() {
@@ -23521,17 +22936,17 @@ var require_send = __commonJS({
         self2.emit("end");
       });
     };
-    SendStream.prototype.type = function type(path11) {
+    SendStream.prototype.type = function type(path12) {
       var res = this.res;
       if (res.getHeader("Content-Type")) return;
-      var ext = extname(path11);
+      var ext = extname(path12);
       var type2 = mime.contentType(ext) || "application/octet-stream";
       debug("content-type %s", type2);
       res.setHeader("Content-Type", type2);
     };
-    SendStream.prototype.setHeader = function setHeader(path11, stat2) {
+    SendStream.prototype.setHeader = function setHeader(path12, stat2) {
       var res = this.res;
-      this.emit("headers", res, path11, stat2);
+      this.emit("headers", res, path12, stat2);
       if (this._acceptRanges && !res.getHeader("Accept-Ranges")) {
         debug("accept ranges");
         res.setHeader("Accept-Ranges", "bytes");
@@ -23589,9 +23004,9 @@ var require_send = __commonJS({
       }
       return err instanceof Error ? createError(status, err, { expose: false }) : createError(status, err);
     }
-    function decode(path11) {
+    function decode(path12) {
       try {
-        return decodeURIComponent(path11);
+        return decodeURIComponent(path12);
       } catch (err) {
         return -1;
       }
@@ -23727,7 +23142,7 @@ var require_vary = __commonJS({
 var require_response = __commonJS({
   "../canvas-agent/node_modules/express/lib/response.js"(exports2, module2) {
     "use strict";
-    var contentDisposition = require_dist6();
+    var contentDisposition = require_content_disposition();
     var createError = require_http_errors();
     var deprecate = require_depd()("express");
     var encodeUrl = require_encodeurl();
@@ -23735,7 +23150,7 @@ var require_response = __commonJS({
     var http = __require("node:http");
     var onFinished = require_on_finished();
     var mime = require_mime_types();
-    var path10 = __require("node:path");
+    var path11 = __require("node:path");
     var pathIsAbsolute = __require("node:path").isAbsolute;
     var statuses = require_statuses();
     var sign = require_cookie_signature().sign;
@@ -23744,9 +23159,8 @@ var require_response = __commonJS({
     var setCharset = require_utils3().setCharset;
     var cookie = require_cookie();
     var send = require_send();
-    var extname = path10.extname;
-    var resolve = path10.resolve;
-    var basename = path10.basename;
+    var extname = path11.extname;
+    var resolve = path11.resolve;
     var vary = require_vary();
     var { Buffer: Buffer2 } = __require("node:buffer");
     var res = Object.create(http.ServerResponse.prototype);
@@ -23778,15 +23192,12 @@ var require_response = __commonJS({
       var chunk = body;
       var encoding;
       var req = this.req;
+      var type;
       var app = this.app;
       switch (typeof chunk) {
         // string defaulting to html
         case "string":
-          encoding = "utf8";
-          const type = this.get("Content-Type");
-          if (typeof type === "string") {
-            this.set("Content-Type", setCharset(type, "utf-8"));
-          } else {
+          if (!this.get("Content-Type")) {
             this.type("html");
           }
           break;
@@ -23804,6 +23215,13 @@ var require_response = __commonJS({
           }
           break;
       }
+      if (typeof chunk === "string") {
+        encoding = "utf8";
+        type = this.get("Content-Type");
+        if (typeof type === "string") {
+          this.set("Content-Type", setCharset(type, "utf-8"));
+        }
+      }
       var etagFn = app.get("etag fn");
       var generateETag = !this.get("ETag") && typeof etagFn === "function";
       var len;
@@ -23817,9 +23235,7 @@ var require_response = __commonJS({
           encoding = void 0;
           len = chunk.length;
         }
-        if (!this.get("Transfer-Encoding")) {
-          this.set("Content-Length", len);
-        }
+        this.set("Content-Length", len);
       }
       var etag;
       if (generateETag && len !== void 0) {
@@ -23890,26 +23306,26 @@ var require_response = __commonJS({
       this.type("txt");
       return this.send(body);
     };
-    res.sendFile = function sendFile(path11, options2, callback) {
+    res.sendFile = function sendFile(path12, options2, callback) {
       var done = callback;
       var req = this.req;
       var res2 = this;
       var next = req.next;
       var opts = options2 || {};
-      if (!path11) {
+      if (!path12) {
         throw new TypeError("path argument is required to res.sendFile");
       }
-      if (typeof path11 !== "string") {
+      if (typeof path12 !== "string") {
         throw new TypeError("path must be a string to res.sendFile");
       }
       if (typeof options2 === "function") {
         done = options2;
         opts = {};
       }
-      if (!opts.root && !pathIsAbsolute(path11)) {
+      if (!opts.root && !pathIsAbsolute(path12)) {
         throw new TypeError("path must be absolute or specify root to res.sendFile");
       }
-      var pathname = encodeURI(path11);
+      var pathname = encodeURI(path12);
       opts.etag = this.app.enabled("etag");
       var file = send(req, pathname, opts);
       sendfile(res2, file, opts, function(err) {
@@ -23920,7 +23336,7 @@ var require_response = __commonJS({
         }
       });
     };
-    res.download = function download(path11, filename, options2, callback) {
+    res.download = function download(path12, filename, options2, callback) {
       var done = callback;
       var name = filename;
       var opts = options2 || null;
@@ -23937,7 +23353,7 @@ var require_response = __commonJS({
         opts = filename;
       }
       var headers = {
-        "Content-Disposition": contentDisposition.create(basename(name || path11))
+        "Content-Disposition": contentDisposition(name || path12)
       };
       if (opts && opts.headers) {
         var keys = Object.keys(opts.headers);
@@ -23950,7 +23366,7 @@ var require_response = __commonJS({
       }
       opts = Object.create(opts);
       opts.headers = headers;
-      var fullPath = !opts.root ? resolve(path11) : path11;
+      var fullPath = !opts.root ? resolve(path12) : path12;
       return this.sendFile(fullPath, opts, done);
     };
     res.contentType = res.type = function contentType(type) {
@@ -23980,11 +23396,10 @@ var require_response = __commonJS({
       return this;
     };
     res.attachment = function attachment(filename) {
-      const name = filename !== void 0 ? basename(filename) : void 0;
-      if (name) {
-        this.type(extname(name));
+      if (filename) {
+        this.type(extname(filename));
       }
-      this.set("Content-Disposition", contentDisposition.create(name));
+      this.set("Content-Disposition", contentDisposition(filename));
       return this;
     };
     res.append = function append(field2, val) {
@@ -24071,7 +23486,7 @@ var require_response = __commonJS({
         },
         html: function() {
           var u = escapeHtml(address);
-          body = "<!DOCTYPE html><head><title>" + statuses.message[status] + "</title></head><body><p>" + statuses.message[status] + ". Redirecting to " + u + "</p></body>";
+          body = "<p>" + statuses.message[status] + ". Redirecting to " + u + "</p>";
         },
         default: function() {
           body = "";
@@ -24234,11 +23649,11 @@ var require_serve_static = __commonJS({
         }
         var forwardError = !fallthrough;
         var originalUrl = parseUrl.original(req);
-        var path10 = parseUrl(req).pathname;
-        if (path10 === "/" && originalUrl.pathname.substr(-1) !== "/") {
-          path10 = "";
+        var path11 = parseUrl(req).pathname;
+        if (path11 === "/" && originalUrl.pathname.substr(-1) !== "/") {
+          path11 = "";
         }
-        var stream = send(req, path10, opts);
+        var stream = send(req, path11, opts);
         stream.on("directory", onDirectory);
         if (setHeaders) {
           stream.on("headers", setHeaders);
@@ -24374,9 +23789,9 @@ Found: ${formatFn.toString().split("\n")[0]}
   }
 });
 
-// ../canvas-agent/node_modules/logform/node_modules/@colors/colors/lib/styles.js
+// ../canvas-agent/node_modules/@colors/colors/lib/styles.js
 var require_styles = __commonJS({
-  "../canvas-agent/node_modules/logform/node_modules/@colors/colors/lib/styles.js"(exports2, module2) {
+  "../canvas-agent/node_modules/@colors/colors/lib/styles.js"(exports2, module2) {
     var styles = {};
     module2["exports"] = styles;
     var codes = {
@@ -24441,9 +23856,9 @@ var require_styles = __commonJS({
   }
 });
 
-// ../canvas-agent/node_modules/logform/node_modules/@colors/colors/lib/system/has-flag.js
+// ../canvas-agent/node_modules/@colors/colors/lib/system/has-flag.js
 var require_has_flag = __commonJS({
-  "../canvas-agent/node_modules/logform/node_modules/@colors/colors/lib/system/has-flag.js"(exports2, module2) {
+  "../canvas-agent/node_modules/@colors/colors/lib/system/has-flag.js"(exports2, module2) {
     "use strict";
     module2.exports = function(flag, argv) {
       argv = argv || process.argv || [];
@@ -24455,9 +23870,9 @@ var require_has_flag = __commonJS({
   }
 });
 
-// ../canvas-agent/node_modules/logform/node_modules/@colors/colors/lib/system/supports-colors.js
+// ../canvas-agent/node_modules/@colors/colors/lib/system/supports-colors.js
 var require_supports_colors = __commonJS({
-  "../canvas-agent/node_modules/logform/node_modules/@colors/colors/lib/system/supports-colors.js"(exports2, module2) {
+  "../canvas-agent/node_modules/@colors/colors/lib/system/supports-colors.js"(exports2, module2) {
     "use strict";
     var os5 = __require("os");
     var hasFlag = require_has_flag();
@@ -24551,9 +23966,9 @@ var require_supports_colors = __commonJS({
   }
 });
 
-// ../canvas-agent/node_modules/logform/node_modules/@colors/colors/lib/custom/trap.js
+// ../canvas-agent/node_modules/@colors/colors/lib/custom/trap.js
 var require_trap = __commonJS({
-  "../canvas-agent/node_modules/logform/node_modules/@colors/colors/lib/custom/trap.js"(exports2, module2) {
+  "../canvas-agent/node_modules/@colors/colors/lib/custom/trap.js"(exports2, module2) {
     module2["exports"] = function runTheTrap(text2, options2) {
       var result = "";
       text2 = text2 || "Run the trap, drop the bass";
@@ -24620,9 +24035,9 @@ var require_trap = __commonJS({
   }
 });
 
-// ../canvas-agent/node_modules/logform/node_modules/@colors/colors/lib/custom/zalgo.js
+// ../canvas-agent/node_modules/@colors/colors/lib/custom/zalgo.js
 var require_zalgo = __commonJS({
-  "../canvas-agent/node_modules/logform/node_modules/@colors/colors/lib/custom/zalgo.js"(exports2, module2) {
+  "../canvas-agent/node_modules/@colors/colors/lib/custom/zalgo.js"(exports2, module2) {
     module2["exports"] = function zalgo(text2, options2) {
       text2 = text2 || "   he is here   ";
       var soul = {
@@ -24807,9 +24222,9 @@ var require_zalgo = __commonJS({
   }
 });
 
-// ../canvas-agent/node_modules/logform/node_modules/@colors/colors/lib/maps/america.js
+// ../canvas-agent/node_modules/@colors/colors/lib/maps/america.js
 var require_america = __commonJS({
-  "../canvas-agent/node_modules/logform/node_modules/@colors/colors/lib/maps/america.js"(exports2, module2) {
+  "../canvas-agent/node_modules/@colors/colors/lib/maps/america.js"(exports2, module2) {
     module2["exports"] = function(colors) {
       return function(letter, i, exploded) {
         if (letter === " ") return letter;
@@ -24826,9 +24241,9 @@ var require_america = __commonJS({
   }
 });
 
-// ../canvas-agent/node_modules/logform/node_modules/@colors/colors/lib/maps/zebra.js
+// ../canvas-agent/node_modules/@colors/colors/lib/maps/zebra.js
 var require_zebra = __commonJS({
-  "../canvas-agent/node_modules/logform/node_modules/@colors/colors/lib/maps/zebra.js"(exports2, module2) {
+  "../canvas-agent/node_modules/@colors/colors/lib/maps/zebra.js"(exports2, module2) {
     module2["exports"] = function(colors) {
       return function(letter, i, exploded) {
         return i % 2 === 0 ? letter : colors.inverse(letter);
@@ -24837,9 +24252,9 @@ var require_zebra = __commonJS({
   }
 });
 
-// ../canvas-agent/node_modules/logform/node_modules/@colors/colors/lib/maps/rainbow.js
+// ../canvas-agent/node_modules/@colors/colors/lib/maps/rainbow.js
 var require_rainbow = __commonJS({
-  "../canvas-agent/node_modules/logform/node_modules/@colors/colors/lib/maps/rainbow.js"(exports2, module2) {
+  "../canvas-agent/node_modules/@colors/colors/lib/maps/rainbow.js"(exports2, module2) {
     module2["exports"] = function(colors) {
       var rainbowColors = ["red", "yellow", "green", "blue", "magenta"];
       return function(letter, i, exploded) {
@@ -24853,9 +24268,9 @@ var require_rainbow = __commonJS({
   }
 });
 
-// ../canvas-agent/node_modules/logform/node_modules/@colors/colors/lib/maps/random.js
+// ../canvas-agent/node_modules/@colors/colors/lib/maps/random.js
 var require_random = __commonJS({
-  "../canvas-agent/node_modules/logform/node_modules/@colors/colors/lib/maps/random.js"(exports2, module2) {
+  "../canvas-agent/node_modules/@colors/colors/lib/maps/random.js"(exports2, module2) {
     module2["exports"] = function(colors) {
       var available = [
         "underline",
@@ -24883,9 +24298,9 @@ var require_random = __commonJS({
   }
 });
 
-// ../canvas-agent/node_modules/logform/node_modules/@colors/colors/lib/colors.js
+// ../canvas-agent/node_modules/@colors/colors/lib/colors.js
 var require_colors = __commonJS({
-  "../canvas-agent/node_modules/logform/node_modules/@colors/colors/lib/colors.js"(exports2, module2) {
+  "../canvas-agent/node_modules/@colors/colors/lib/colors.js"(exports2, module2) {
     var colors = {};
     module2["exports"] = colors;
     colors.themes = {};
@@ -25027,9 +24442,9 @@ var require_colors = __commonJS({
   }
 });
 
-// ../canvas-agent/node_modules/logform/node_modules/@colors/colors/safe.js
+// ../canvas-agent/node_modules/@colors/colors/safe.js
 var require_safe = __commonJS({
-  "../canvas-agent/node_modules/logform/node_modules/@colors/colors/safe.js"(exports2, module2) {
+  "../canvas-agent/node_modules/@colors/colors/safe.js"(exports2, module2) {
     var colors = require_colors();
     module2["exports"] = colors;
   }
@@ -31655,15 +31070,15 @@ var require_index_cjs = __commonJS({
       };
     }
     function wrapConversion(toModel, graph) {
-      const path10 = [graph[toModel].parent, toModel];
+      const path11 = [graph[toModel].parent, toModel];
       let fn = convert$1[graph[toModel].parent][toModel];
       let cur = graph[toModel].parent;
       while (graph[cur].parent) {
-        path10.unshift(graph[cur].parent);
+        path11.unshift(graph[cur].parent);
         fn = link(convert$1[graph[cur].parent][cur], fn);
         cur = graph[cur].parent;
       }
-      fn.conversion = path10;
+      fn.conversion = path11;
       return fn;
     }
     function route2(fromModel) {
@@ -32293,7 +31708,7 @@ var require_node3 = __commonJS({
 var require_tail_file = __commonJS({
   "../canvas-agent/node_modules/winston/lib/winston/tail-file.js"(exports2, module2) {
     "use strict";
-    var fs8 = __require("fs");
+    var fs9 = __require("fs");
     var { StringDecoder } = __require("string_decoder");
     var { Stream } = require_readable();
     function noop() {
@@ -32314,7 +31729,7 @@ var require_tail_file = __commonJS({
         stream.emit("end");
         stream.emit("close");
       };
-      fs8.open(options2.file, "a+", "0644", (err, fd) => {
+      fs9.open(options2.file, "a+", "0644", (err, fd) => {
         if (err) {
           if (!iter) {
             stream.emit("error", err);
@@ -32326,10 +31741,10 @@ var require_tail_file = __commonJS({
         }
         (function read() {
           if (stream.destroyed) {
-            fs8.close(fd, noop);
+            fs9.close(fd, noop);
             return;
           }
-          return fs8.read(fd, buffer, 0, buffer.length, pos, (error2, bytes) => {
+          return fs9.read(fd, buffer, 0, buffer.length, pos, (error2, bytes) => {
             if (error2) {
               if (!iter) {
                 stream.emit("error", error2);
@@ -32388,8 +31803,8 @@ var require_tail_file = __commonJS({
 var require_file = __commonJS({
   "../canvas-agent/node_modules/winston/lib/winston/transports/file.js"(exports2, module2) {
     "use strict";
-    var fs8 = __require("fs");
-    var path10 = __require("path");
+    var fs9 = __require("fs");
+    var path11 = __require("path");
     var asyncSeries = require_series();
     var zlib = __require("zlib");
     var { MESSAGE } = require_triple_beam();
@@ -32419,14 +31834,14 @@ var require_file = __commonJS({
         this._onError = this._onError.bind(this);
         if (options2.filename || options2.dirname) {
           throwIf("filename or dirname", "stream");
-          this._basename = this.filename = options2.filename ? path10.basename(options2.filename) : "winston.log";
-          this.dirname = options2.dirname || path10.dirname(options2.filename);
+          this._basename = this.filename = options2.filename ? path11.basename(options2.filename) : "winston.log";
+          this.dirname = options2.dirname || path11.dirname(options2.filename);
           this.options = options2.options || { flags: "a" };
         } else if (options2.stream) {
           console.warn("options.stream will be removed in winston@4. Use winston.transports.Stream");
           throwIf("stream", "filename", "maxsize");
           this._dest = this._stream.pipe(this._setupStream(options2.stream));
-          this.dirname = path10.dirname(this._dest.path);
+          this.dirname = path11.dirname(this._dest.path);
         } else {
           throw new Error("Cannot log to file without filename or stream.");
         }
@@ -32589,11 +32004,11 @@ var require_file = __commonJS({
           options2 = {};
         }
         options2 = normalizeQuery(options2);
-        const file = path10.join(this.dirname, this.filename);
+        const file = path11.join(this.dirname, this.filename);
         let buff = "";
         let results = [];
         let row = 0;
-        const stream = fs8.createReadStream(file, {
+        const stream = fs9.createReadStream(file, {
           encoding: "utf8"
         });
         stream.on("error", (err) => {
@@ -32694,7 +32109,7 @@ var require_file = __commonJS({
        * TODO: Refactor me.
        */
       stream(options2 = {}) {
-        const file = path10.join(this.dirname, this.filename);
+        const file = path11.join(this.dirname, this.filename);
         const stream = new Stream();
         const tail = {
           file,
@@ -32744,8 +32159,8 @@ var require_file = __commonJS({
        */
       stat(callback) {
         const target = this._getFile();
-        const fullpath = path10.join(this.dirname, target);
-        fs8.stat(fullpath, (err, stat2) => {
+        const fullpath = path11.join(this.dirname, target);
+        fs9.stat(fullpath, (err, stat2) => {
           if (err && err.code === "ENOENT") {
             debug("ENOENT\xA0ok", fullpath);
             this.filename = target;
@@ -32848,9 +32263,9 @@ var require_file = __commonJS({
        * @returns {WritableStream} Stream that writes to disk for the active file.
        */
       _createStream(source) {
-        const fullpath = path10.join(this.dirname, this.filename);
+        const fullpath = path11.join(this.dirname, this.filename);
         debug("create stream start", fullpath, this.options);
-        const dest = fs8.createWriteStream(fullpath, this.options).on("error", (err) => debug(err)).on("close", () => debug("close", dest.path, dest.bytesWritten)).on("open", () => {
+        const dest = fs9.createWriteStream(fullpath, this.options).on("error", (err) => debug(err)).on("close", () => debug("close", dest.path, dest.bytesWritten)).on("open", () => {
           debug("file open ok", fullpath);
           this.emit("open", fullpath);
           source.pipe(dest);
@@ -32873,16 +32288,16 @@ var require_file = __commonJS({
        */
       _incFile(callback) {
         debug("_incFile", this.filename);
-        const ext = path10.extname(this._basename);
-        const basename = path10.basename(this._basename, ext);
+        const ext = path11.extname(this._basename);
+        const basename = path11.basename(this._basename, ext);
         const tasks = [];
         if (this.zippedArchive) {
           tasks.push(
             function(cb) {
               const num = this._created > 0 && !this.tailable ? this._created : "";
               this._compressFile(
-                path10.join(this.dirname, `${basename}${num}${ext}`),
-                path10.join(this.dirname, `${basename}${num}${ext}.gz`),
+                path11.join(this.dirname, `${basename}${num}${ext}`),
+                path11.join(this.dirname, `${basename}${num}${ext}.gz`),
                 cb
               );
             }.bind(this)
@@ -32907,8 +32322,8 @@ var require_file = __commonJS({
        * @private
        */
       _getFile() {
-        const ext = path10.extname(this._basename);
-        const basename = path10.basename(this._basename, ext);
+        const ext = path11.extname(this._basename);
+        const basename = path11.basename(this._basename, ext);
         const isRotation = this.rotationFormat ? this.rotationFormat() : this._created;
         return !this.tailable && this._created ? `${basename}${isRotation}${ext}` : `${basename}${ext}`;
       }
@@ -32928,8 +32343,8 @@ var require_file = __commonJS({
         const isOldest = oldest !== 0 ? oldest : "";
         const isZipped = this.zippedArchive ? ".gz" : "";
         const filePath = `${basename}${isOldest}${ext}${isZipped}`;
-        const target = path10.join(this.dirname, filePath);
-        fs8.unlink(target, callback);
+        const target = path11.join(this.dirname, filePath);
+        fs9.unlink(target, callback);
       }
       /**
        * Roll files forward based on integer, up to maxFiles. e.g. if base if
@@ -32951,20 +32366,20 @@ var require_file = __commonJS({
         for (let x = this.maxFiles - 1; x > 1; x--) {
           tasks.push(function(i, cb) {
             let fileName = `${basename}${i - 1}${ext}${isZipped}`;
-            const tmppath = path10.join(this.dirname, fileName);
-            fs8.exists(tmppath, (exists2) => {
+            const tmppath = path11.join(this.dirname, fileName);
+            fs9.exists(tmppath, (exists2) => {
               if (!exists2) {
                 return cb(null);
               }
               fileName = `${basename}${i}${ext}${isZipped}`;
-              fs8.rename(tmppath, path10.join(this.dirname, fileName), cb);
+              fs9.rename(tmppath, path11.join(this.dirname, fileName), cb);
             });
           }.bind(this, x));
         }
         asyncSeries(tasks, () => {
-          fs8.rename(
-            path10.join(this.dirname, `${basename}${ext}${isZipped}`),
-            path10.join(this.dirname, `${basename}1${ext}${isZipped}`),
+          fs9.rename(
+            path11.join(this.dirname, `${basename}${ext}${isZipped}`),
+            path11.join(this.dirname, `${basename}1${ext}${isZipped}`),
             callback
           );
         });
@@ -32978,22 +32393,22 @@ var require_file = __commonJS({
        * @private
        */
       _compressFile(src, dest, callback) {
-        fs8.access(src, fs8.F_OK, (err) => {
+        fs9.access(src, fs9.F_OK, (err) => {
           if (err) {
             return callback();
           }
           var gzip = zlib.createGzip();
-          var inp = fs8.createReadStream(src);
-          var out = fs8.createWriteStream(dest);
+          var inp = fs9.createReadStream(src);
+          var out = fs9.createWriteStream(dest);
           out.on("finish", () => {
-            fs8.unlink(src, callback);
+            fs9.unlink(src, callback);
           });
           inp.pipe(gzip).pipe(out);
         });
       }
       _createLogDirIfNotExist(dirPath) {
-        if (!fs8.existsSync(dirPath)) {
-          fs8.mkdirSync(dirPath, { recursive: true });
+        if (!fs9.existsSync(dirPath)) {
+          fs9.mkdirSync(dirPath, { recursive: true });
         }
       }
     };
@@ -33077,9 +32492,9 @@ var require_http = __commonJS({
         };
         const auth = options2.params.auth || null;
         delete options2.params.auth;
-        const path10 = options2.params.path || null;
+        const path11 = options2.params.path || null;
         delete options2.params.path;
-        this._request(options2, auth, path10, (err, res, body) => {
+        this._request(options2, auth, path11, (err, res, body) => {
           if (res && res.statusCode !== 200) {
             err = new Error(`Invalid HTTP Status Code: ${res.statusCode}`);
           }
@@ -33107,12 +32522,12 @@ var require_http = __commonJS({
           method: "stream",
           params: options2
         };
-        const path10 = options2.params.path || null;
+        const path11 = options2.params.path || null;
         delete options2.params.path;
         const auth = options2.params.auth || null;
         delete options2.params.auth;
         let buff = "";
-        const req = this._request(options2, auth, path10);
+        const req = this._request(options2, auth, path11);
         stream.destroy = () => req.destroy();
         req.on("data", (data) => {
           data = (buff + data).split(/\n+/);
@@ -33138,14 +32553,14 @@ var require_http = __commonJS({
        * @param {string} path - request path
        * @param {function} callback - Continuation to respond to when complete.
        */
-      _request(options2, auth, path10, callback) {
+      _request(options2, auth, path11, callback) {
         options2 = options2 || {};
         auth = auth || this.auth;
-        path10 = path10 || this.path || "";
+        path11 = path11 || this.path || "";
         if (this.batch) {
-          this._doBatch(options2, callback, auth, path10);
+          this._doBatch(options2, callback, auth, path11);
         } else {
-          this._doRequest(options2, callback, auth, path10);
+          this._doRequest(options2, callback, auth, path11);
         }
       }
       /**
@@ -33155,18 +32570,18 @@ var require_http = __commonJS({
        * @param {Object?} auth - authentication options
        * @param {string} path - request path
        */
-      _doBatch(options2, callback, auth, path10) {
+      _doBatch(options2, callback, auth, path11) {
         this.batchOptions.push(options2);
         if (this.batchOptions.length === 1) {
           const me = this;
           this.batchCallback = callback;
           this.batchTimeoutID = setTimeout(function() {
             me.batchTimeoutID = -1;
-            me._doBatchRequest(me.batchCallback, auth, path10);
+            me._doBatchRequest(me.batchCallback, auth, path11);
           }, this.batchInterval);
         }
         if (this.batchOptions.length === this.batchCount) {
-          this._doBatchRequest(this.batchCallback, auth, path10);
+          this._doBatchRequest(this.batchCallback, auth, path11);
         }
       }
       /**
@@ -33175,14 +32590,14 @@ var require_http = __commonJS({
        * @param {Object?} auth - authentication options
        * @param {string} path - request path
        */
-      _doBatchRequest(callback, auth, path10) {
+      _doBatchRequest(callback, auth, path11) {
         if (this.batchTimeoutID > 0) {
           clearTimeout(this.batchTimeoutID);
           this.batchTimeoutID = -1;
         }
         const batchOptionsCopy = this.batchOptions.slice();
         this.batchOptions = [];
-        this._doRequest(batchOptionsCopy, callback, auth, path10);
+        this._doRequest(batchOptionsCopy, callback, auth, path11);
       }
       /**
        * Make a request to a winstond server or any http server which can
@@ -33192,7 +32607,7 @@ var require_http = __commonJS({
        * @param {Object?} auth - authentication options
        * @param {string} path - request path
        */
-      _doRequest(options2, callback, auth, path10) {
+      _doRequest(options2, callback, auth, path11) {
         const headers = Object.assign({}, this.headers);
         if (auth && auth.bearer) {
           headers.Authorization = `Bearer ${auth.bearer}`;
@@ -33202,7 +32617,7 @@ var require_http = __commonJS({
           method: "POST",
           host: this.host,
           port: this.port,
-          path: `/${path10.replace(/^\//, "")}`,
+          path: `/${path11.replace(/^\//, "")}`,
           headers,
           auth: auth && auth.username && auth.password ? `${auth.username}:${auth.password}` : "",
           agent: this.agent
@@ -36464,22 +35879,17 @@ var require_loader = __commonJS({
         state.result += _result;
       }
     }
-    function chargeMergeWork(state) {
-      state.totalMergeKeys += 1;
-      if (state.maxTotalMergeKeys !== -1 && state.totalMergeKeys > state.maxTotalMergeKeys) {
-        throwError(state, "merge keys exceeded maxTotalMergeKeys (" + state.maxTotalMergeKeys + ")");
-      }
-    }
     function mergeMappings(state, destination, source, overridableKeys) {
       var sourceKeys, key, index, quantity;
       if (!common.isObject(source)) {
         throwError(state, "cannot merge mappings; the provided source object is unacceptable");
       }
-      chargeMergeWork(state);
       sourceKeys = Object.keys(source);
       for (index = 0, quantity = sourceKeys.length; index < quantity; index += 1) {
         key = sourceKeys[index];
-        chargeMergeWork(state);
+        if (state.maxTotalMergeKeys !== -1 && ++state.totalMergeKeys > state.maxTotalMergeKeys) {
+          throwError(state, "merge keys exceeded maxTotalMergeKeys (" + state.maxTotalMergeKeys + ")");
+        }
         if (!_hasOwnProperty.call(destination, key)) {
           setProperty(destination, key, source[key]);
           overridableKeys[key] = true;
@@ -36508,9 +35918,6 @@ var require_loader = __commonJS({
       }
       if (keyTag === "tag:yaml.org,2002:merge") {
         if (Array.isArray(valueNode)) {
-          if (valueNode.length > 100) {
-            throwError(state, "abnormal merge sequence size");
-          }
           for (index = 0, quantity = valueNode.length; index < quantity; index += 1) {
             mergeMappings(state, _result, valueNode[index], overridableKeys);
           }
@@ -38277,7 +37684,7 @@ var require_parse2 = __commonJS({
 var require_gray_matter = __commonJS({
   "../canvas-agent/node_modules/gray-matter/index.js"(exports2, module2) {
     "use strict";
-    var fs8 = __require("fs");
+    var fs9 = __require("fs");
     var sections = require_section_matter();
     var defaults = require_defaults();
     var stringify = require_stringify2();
@@ -38361,7 +37768,7 @@ var require_gray_matter = __commonJS({
       return stringify(file, data, options2);
     };
     matter2.read = function(filepath, options2) {
-      const str2 = fs8.readFileSync(filepath, "utf8");
+      const str2 = fs9.readFileSync(filepath, "utf8");
       const file = matter2(str2, options2);
       file.path = filepath;
       return file;
@@ -38466,17 +37873,17 @@ var require_visit = __commonJS({
     visit.BREAK = BREAK;
     visit.SKIP = SKIP;
     visit.REMOVE = REMOVE;
-    function visit_(key, node, visitor, path10) {
-      const ctrl = callVisitor(key, node, visitor, path10);
+    function visit_(key, node, visitor, path11) {
+      const ctrl = callVisitor(key, node, visitor, path11);
       if (identity.isNode(ctrl) || identity.isPair(ctrl)) {
-        replaceNode(key, path10, ctrl);
-        return visit_(key, ctrl, visitor, path10);
+        replaceNode(key, path11, ctrl);
+        return visit_(key, ctrl, visitor, path11);
       }
       if (typeof ctrl !== "symbol") {
         if (identity.isCollection(node)) {
-          path10 = Object.freeze(path10.concat(node));
+          path11 = Object.freeze(path11.concat(node));
           for (let i = 0; i < node.items.length; ++i) {
-            const ci = visit_(i, node.items[i], visitor, path10);
+            const ci = visit_(i, node.items[i], visitor, path11);
             if (typeof ci === "number")
               i = ci - 1;
             else if (ci === BREAK)
@@ -38487,13 +37894,13 @@ var require_visit = __commonJS({
             }
           }
         } else if (identity.isPair(node)) {
-          path10 = Object.freeze(path10.concat(node));
-          const ck = visit_("key", node.key, visitor, path10);
+          path11 = Object.freeze(path11.concat(node));
+          const ck = visit_("key", node.key, visitor, path11);
           if (ck === BREAK)
             return BREAK;
           else if (ck === REMOVE)
             node.key = null;
-          const cv = visit_("value", node.value, visitor, path10);
+          const cv = visit_("value", node.value, visitor, path11);
           if (cv === BREAK)
             return BREAK;
           else if (cv === REMOVE)
@@ -38514,17 +37921,17 @@ var require_visit = __commonJS({
     visitAsync.BREAK = BREAK;
     visitAsync.SKIP = SKIP;
     visitAsync.REMOVE = REMOVE;
-    async function visitAsync_(key, node, visitor, path10) {
-      const ctrl = await callVisitor(key, node, visitor, path10);
+    async function visitAsync_(key, node, visitor, path11) {
+      const ctrl = await callVisitor(key, node, visitor, path11);
       if (identity.isNode(ctrl) || identity.isPair(ctrl)) {
-        replaceNode(key, path10, ctrl);
-        return visitAsync_(key, ctrl, visitor, path10);
+        replaceNode(key, path11, ctrl);
+        return visitAsync_(key, ctrl, visitor, path11);
       }
       if (typeof ctrl !== "symbol") {
         if (identity.isCollection(node)) {
-          path10 = Object.freeze(path10.concat(node));
+          path11 = Object.freeze(path11.concat(node));
           for (let i = 0; i < node.items.length; ++i) {
-            const ci = await visitAsync_(i, node.items[i], visitor, path10);
+            const ci = await visitAsync_(i, node.items[i], visitor, path11);
             if (typeof ci === "number")
               i = ci - 1;
             else if (ci === BREAK)
@@ -38535,13 +37942,13 @@ var require_visit = __commonJS({
             }
           }
         } else if (identity.isPair(node)) {
-          path10 = Object.freeze(path10.concat(node));
-          const ck = await visitAsync_("key", node.key, visitor, path10);
+          path11 = Object.freeze(path11.concat(node));
+          const ck = await visitAsync_("key", node.key, visitor, path11);
           if (ck === BREAK)
             return BREAK;
           else if (ck === REMOVE)
             node.key = null;
-          const cv = await visitAsync_("value", node.value, visitor, path10);
+          const cv = await visitAsync_("value", node.value, visitor, path11);
           if (cv === BREAK)
             return BREAK;
           else if (cv === REMOVE)
@@ -38568,23 +37975,23 @@ var require_visit = __commonJS({
       }
       return visitor;
     }
-    function callVisitor(key, node, visitor, path10) {
+    function callVisitor(key, node, visitor, path11) {
       if (typeof visitor === "function")
-        return visitor(key, node, path10);
+        return visitor(key, node, path11);
       if (identity.isMap(node))
-        return visitor.Map?.(key, node, path10);
+        return visitor.Map?.(key, node, path11);
       if (identity.isSeq(node))
-        return visitor.Seq?.(key, node, path10);
+        return visitor.Seq?.(key, node, path11);
       if (identity.isPair(node))
-        return visitor.Pair?.(key, node, path10);
+        return visitor.Pair?.(key, node, path11);
       if (identity.isScalar(node))
-        return visitor.Scalar?.(key, node, path10);
+        return visitor.Scalar?.(key, node, path11);
       if (identity.isAlias(node))
-        return visitor.Alias?.(key, node, path10);
+        return visitor.Alias?.(key, node, path11);
       return void 0;
     }
-    function replaceNode(key, path10, node) {
-      const parent = path10[path10.length - 1];
+    function replaceNode(key, path11, node) {
+      const parent = path11[path11.length - 1];
       if (identity.isCollection(parent)) {
         parent.items[key] = node;
       } else if (identity.isPair(parent)) {
@@ -39013,38 +38420,36 @@ var require_Alias = __commonJS({
           if (node.anchor === this.source)
             found = node;
         }
-        if (found && ctx) {
-          const { anchors: anchors2, doc: doc2, maxAliasCount } = ctx;
-          let data = anchors2.get(found);
-          if (!data) {
-            toJS.toJS(found, null, ctx);
-            data = anchors2.get(found);
-          }
-          if (data?.res === void 0) {
-            const msg = "This should not happen: Alias anchor was not resolved?";
-            throw new ReferenceError(msg);
-          }
-          if (maxAliasCount >= 0) {
-            data.count += 1;
-            if (data.aliasCount === 0)
-              data.aliasCount = getAliasCount(doc2, found, anchors2);
-            if (data.count * data.aliasCount > maxAliasCount) {
-              const msg = "Excessive alias count indicates a resource exhaustion attack";
-              throw new ReferenceError(msg);
-            }
-          }
-        }
         return found;
       }
       toJSON(_arg, ctx) {
         if (!ctx)
           return { source: this.source };
-        const source = this.resolve(ctx.doc, ctx);
+        const { anchors: anchors2, doc, maxAliasCount } = ctx;
+        const source = this.resolve(doc, ctx);
         if (!source) {
           const msg = `Unresolved alias (the anchor must be set before the alias): ${this.source}`;
           throw new ReferenceError(msg);
         }
-        return ctx.anchors.get(source).res;
+        let data = anchors2.get(source);
+        if (!data) {
+          toJS.toJS(source, null, ctx);
+          data = anchors2.get(source);
+        }
+        if (data?.res === void 0) {
+          const msg = "This should not happen: Alias anchor was not resolved?";
+          throw new ReferenceError(msg);
+        }
+        if (maxAliasCount >= 0) {
+          data.count += 1;
+          if (data.aliasCount === 0)
+            data.aliasCount = getAliasCount(doc, source, anchors2);
+          if (data.count * data.aliasCount > maxAliasCount) {
+            const msg = "Excessive alias count indicates a resource exhaustion attack";
+            throw new ReferenceError(msg);
+          }
+        }
+        return data.res;
       }
       toString(ctx, _onComment, _onChompKeep) {
         const src = `*${this.source}`;
@@ -39196,10 +38601,10 @@ var require_Collection = __commonJS({
     var createNode = require_createNode();
     var identity = require_identity();
     var Node = require_Node();
-    function collectionFromPath(schema, path10, value) {
+    function collectionFromPath(schema, path11, value) {
       let v = value;
-      for (let i = path10.length - 1; i >= 0; --i) {
-        const k = path10[i];
+      for (let i = path11.length - 1; i >= 0; --i) {
+        const k = path11[i];
         if (typeof k === "number" && Number.isInteger(k) && k >= 0) {
           const a = [];
           a[k] = v;
@@ -39218,7 +38623,7 @@ var require_Collection = __commonJS({
         sourceObjects: /* @__PURE__ */ new Map()
       });
     }
-    var isEmptyPath = (path10) => path10 == null || typeof path10 === "object" && !!path10[Symbol.iterator]().next().done;
+    var isEmptyPath = (path11) => path11 == null || typeof path11 === "object" && !!path11[Symbol.iterator]().next().done;
     var Collection = class extends Node.NodeBase {
       constructor(type, schema) {
         super(type);
@@ -39248,11 +38653,11 @@ var require_Collection = __commonJS({
        * be a Pair instance or a `{ key, value }` object, which may not have a key
        * that already exists in the map.
        */
-      addIn(path10, value) {
-        if (isEmptyPath(path10))
+      addIn(path11, value) {
+        if (isEmptyPath(path11))
           this.add(value);
         else {
-          const [key, ...rest] = path10;
+          const [key, ...rest] = path11;
           const node = this.get(key, true);
           if (identity.isCollection(node))
             node.addIn(rest, value);
@@ -39266,8 +38671,8 @@ var require_Collection = __commonJS({
        * Removes a value from the collection.
        * @returns `true` if the item was found and removed.
        */
-      deleteIn(path10) {
-        const [key, ...rest] = path10;
+      deleteIn(path11) {
+        const [key, ...rest] = path11;
         if (rest.length === 0)
           return this.delete(key);
         const node = this.get(key, true);
@@ -39281,8 +38686,8 @@ var require_Collection = __commonJS({
        * scalar values from their surrounding node; to disable set `keepScalar` to
        * `true` (collections are always returned intact).
        */
-      getIn(path10, keepScalar) {
-        const [key, ...rest] = path10;
+      getIn(path11, keepScalar) {
+        const [key, ...rest] = path11;
         const node = this.get(key, true);
         if (rest.length === 0)
           return !keepScalar && identity.isScalar(node) ? node.value : node;
@@ -39300,8 +38705,8 @@ var require_Collection = __commonJS({
       /**
        * Checks if the collection includes a value with the key `key`.
        */
-      hasIn(path10) {
-        const [key, ...rest] = path10;
+      hasIn(path11) {
+        const [key, ...rest] = path11;
         if (rest.length === 0)
           return this.has(key);
         const node = this.get(key, true);
@@ -39311,8 +38716,8 @@ var require_Collection = __commonJS({
        * Sets a value in this collection. For `!!set`, `value` needs to be a
        * boolean to add/remove the item from the set.
        */
-      setIn(path10, value) {
-        const [key, ...rest] = path10;
+      setIn(path11, value) {
+        const [key, ...rest] = path11;
         if (rest.length === 0) {
           this.set(key, value);
         } else {
@@ -41827,9 +41232,9 @@ var require_Document = __commonJS({
           this.contents.add(value);
       }
       /** Adds a value to the document. */
-      addIn(path10, value) {
+      addIn(path11, value) {
         if (assertCollection(this.contents))
-          this.contents.addIn(path10, value);
+          this.contents.addIn(path11, value);
       }
       /**
        * Create a new `Alias` node, ensuring that the target `node` has the required anchor.
@@ -41904,14 +41309,14 @@ var require_Document = __commonJS({
        * Removes a value from the document.
        * @returns `true` if the item was found and removed.
        */
-      deleteIn(path10) {
-        if (Collection.isEmptyPath(path10)) {
+      deleteIn(path11) {
+        if (Collection.isEmptyPath(path11)) {
           if (this.contents == null)
             return false;
           this.contents = null;
           return true;
         }
-        return assertCollection(this.contents) ? this.contents.deleteIn(path10) : false;
+        return assertCollection(this.contents) ? this.contents.deleteIn(path11) : false;
       }
       /**
        * Returns item at `key`, or `undefined` if not found. By default unwraps
@@ -41926,10 +41331,10 @@ var require_Document = __commonJS({
        * scalar values from their surrounding node; to disable set `keepScalar` to
        * `true` (collections are always returned intact).
        */
-      getIn(path10, keepScalar) {
-        if (Collection.isEmptyPath(path10))
+      getIn(path11, keepScalar) {
+        if (Collection.isEmptyPath(path11))
           return !keepScalar && identity.isScalar(this.contents) ? this.contents.value : this.contents;
-        return identity.isCollection(this.contents) ? this.contents.getIn(path10, keepScalar) : void 0;
+        return identity.isCollection(this.contents) ? this.contents.getIn(path11, keepScalar) : void 0;
       }
       /**
        * Checks if the document includes a value with the key `key`.
@@ -41940,10 +41345,10 @@ var require_Document = __commonJS({
       /**
        * Checks if the document includes a value at `path`.
        */
-      hasIn(path10) {
-        if (Collection.isEmptyPath(path10))
+      hasIn(path11) {
+        if (Collection.isEmptyPath(path11))
           return this.contents !== void 0;
-        return identity.isCollection(this.contents) ? this.contents.hasIn(path10) : false;
+        return identity.isCollection(this.contents) ? this.contents.hasIn(path11) : false;
       }
       /**
        * Sets a value in this document. For `!!set`, `value` needs to be a
@@ -41960,13 +41365,13 @@ var require_Document = __commonJS({
        * Sets a value in this document. For `!!set`, `value` needs to be a
        * boolean to add/remove the item from the set.
        */
-      setIn(path10, value) {
-        if (Collection.isEmptyPath(path10)) {
+      setIn(path11, value) {
+        if (Collection.isEmptyPath(path11)) {
           this.contents = value;
         } else if (this.contents == null) {
-          this.contents = Collection.collectionFromPath(this.schema, Array.from(path10), value);
+          this.contents = Collection.collectionFromPath(this.schema, Array.from(path11), value);
         } else if (assertCollection(this.contents)) {
-          this.contents.setIn(path10, value);
+          this.contents.setIn(path11, value);
         }
       }
       /**
@@ -43046,38 +42451,37 @@ var require_resolve_flow_scalar = __commonJS({
       }
       if (badChar)
         onError(0, "BAD_SCALAR_START", `Plain value cannot start with ${badChar}`);
-      return unfoldLines(source);
+      return foldLines(source);
     }
     function singleQuotedValue(source, onError) {
       if (source[source.length - 1] !== "'" || source.length === 1)
         onError(source.length, "MISSING_CHAR", "Missing closing 'quote");
-      return unfoldLines(source.slice(1, -1)).replace(/''/g, "'");
+      return foldLines(source.slice(1, -1)).replace(/''/g, "'");
     }
-    function unfoldLines(source) {
-      const line = /(.*?)\r?\n/sy;
-      let match = line.exec(source);
+    function foldLines(source) {
+      let first, line;
+      try {
+        first = new RegExp("(.*?)(?<![ 	])[ 	]*\r?\n", "sy");
+        line = new RegExp("[ 	]*(.*?)(?:(?<![ 	])[ 	]*)?\r?\n", "sy");
+      } catch {
+        first = /(.*?)[ \t]*\r?\n/sy;
+        line = /[ \t]*(.*?)[ \t]*\r?\n/sy;
+      }
+      let match = first.exec(source);
       if (!match)
         return source;
-      let trimEnd, trimBoth;
-      try {
-        trimEnd = new RegExp("(?<![ 	])[ 	]+$");
-        trimBoth = new RegExp("^[ 	]+|(?<![ 	])[ 	]+$", "g");
-      } catch {
-        trimEnd = /[ \t]+$/;
-        trimBoth = /^[ \t]+|[ \t]+$/g;
-      }
-      let res = match[1].replace(trimEnd, "");
+      let res = match[1];
       let sep = " ";
-      let pos = line.lastIndex;
+      let pos = first.lastIndex;
+      line.lastIndex = pos;
       while (match = line.exec(source)) {
-        const lm = match[1].replace(trimBoth, "");
-        if (lm === "") {
+        if (match[1] === "") {
           if (sep === "\n")
             res += sep;
           else
             sep = "\n";
         } else {
-          res += sep + lm;
+          res += sep + match[1];
           sep = " ";
         }
         pos = line.lastIndex;
@@ -43927,9 +43331,9 @@ var require_cst_visit = __commonJS({
     visit.BREAK = BREAK;
     visit.SKIP = SKIP;
     visit.REMOVE = REMOVE;
-    visit.itemAtPath = (cst, path10) => {
+    visit.itemAtPath = (cst, path11) => {
       let item = cst;
-      for (const [field2, index] of path10) {
+      for (const [field2, index] of path11) {
         const tok = item?.[field2];
         if (tok && "items" in tok) {
           item = tok.items[index];
@@ -43938,23 +43342,23 @@ var require_cst_visit = __commonJS({
       }
       return item;
     };
-    visit.parentCollection = (cst, path10) => {
-      const parent = visit.itemAtPath(cst, path10.slice(0, -1));
-      const field2 = path10[path10.length - 1][0];
+    visit.parentCollection = (cst, path11) => {
+      const parent = visit.itemAtPath(cst, path11.slice(0, -1));
+      const field2 = path11[path11.length - 1][0];
       const coll = parent?.[field2];
       if (coll && "items" in coll)
         return coll;
       throw new Error("Parent collection not found");
     };
-    function _visit(path10, item, visitor) {
-      let ctrl = visitor(item, path10);
+    function _visit(path11, item, visitor) {
+      let ctrl = visitor(item, path11);
       if (typeof ctrl === "symbol")
         return ctrl;
       for (const field2 of ["key", "value"]) {
         const token = item[field2];
         if (token && "items" in token) {
           for (let i = 0; i < token.items.length; ++i) {
-            const ci = _visit(Object.freeze(path10.concat([[field2, i]])), token.items[i], visitor);
+            const ci = _visit(Object.freeze(path11.concat([[field2, i]])), token.items[i], visitor);
             if (typeof ci === "number")
               i = ci - 1;
             else if (ci === BREAK)
@@ -43965,10 +43369,10 @@ var require_cst_visit = __commonJS({
             }
           }
           if (typeof ctrl === "function" && field2 === "key")
-            ctrl = ctrl(item, path10);
+            ctrl = ctrl(item, path11);
         }
       }
-      return typeof ctrl === "function" ? ctrl(item, path10) : ctrl;
+      return typeof ctrl === "function" ? ctrl(item, path11) : ctrl;
     }
     exports2.visit = visit;
   }
@@ -45270,14 +44674,14 @@ var require_parser = __commonJS({
             case "scalar":
             case "single-quoted-scalar":
             case "double-quoted-scalar": {
-              const fs8 = this.flowScalar(this.type);
+              const fs9 = this.flowScalar(this.type);
               if (atNextItem || it.value) {
-                map.items.push({ start, key: fs8, sep: [] });
+                map.items.push({ start, key: fs9, sep: [] });
                 this.onKeyLine = true;
               } else if (it.sep) {
-                this.stack.push(fs8);
+                this.stack.push(fs9);
               } else {
-                Object.assign(it, { key: fs8, sep: [] });
+                Object.assign(it, { key: fs9, sep: [] });
                 this.onKeyLine = true;
               }
               return;
@@ -45405,13 +44809,13 @@ var require_parser = __commonJS({
             case "scalar":
             case "single-quoted-scalar":
             case "double-quoted-scalar": {
-              const fs8 = this.flowScalar(this.type);
+              const fs9 = this.flowScalar(this.type);
               if (!it || it.value)
-                fc.items.push({ start: [], key: fs8, sep: [] });
+                fc.items.push({ start: [], key: fs9, sep: [] });
               else if (it.sep)
-                this.stack.push(fs8);
+                this.stack.push(fs9);
               else
-                Object.assign(it, { key: fs8, sep: [] });
+                Object.assign(it, { key: fs9, sep: [] });
               return;
             }
             case "flow-map-end":
@@ -45668,7 +45072,7 @@ var require_public_api = __commonJS({
 });
 
 // ../canvas-agent/node_modules/yaml/dist/index.js
-var require_dist7 = __commonJS({
+var require_dist3 = __commonJS({
   "../canvas-agent/node_modules/yaml/dist/index.js"(exports2) {
     "use strict";
     var composer = require_composer();
@@ -48795,28 +48199,9 @@ var require_utils5 = __commonJS({
     "use strict";
     var isUUID = RegExp.prototype.test.bind(/^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/iu);
     var isIPv4 = RegExp.prototype.test.bind(/^(?:(?:25[0-5]|2[0-4]\d|1\d{2}|[1-9]\d|\d)\.){3}(?:25[0-5]|2[0-4]\d|1\d{2}|[1-9]\d|\d)$/u);
-    var isPort = RegExp.prototype.test.bind(/^\d*$/u);
     var isHexPair = RegExp.prototype.test.bind(/^[\da-f]{2}$/iu);
     var isUnreserved = RegExp.prototype.test.bind(/^[\da-z\-._~]$/iu);
-    var isPathCharacter = RegExp.prototype.test.bind(/^[A-Za-z0-9\-._~!$&'()*+,;=:@/]$/u);
-    var isQueryFragmentCharacter = RegExp.prototype.test.bind(/^[A-Za-z0-9\-._~!$&'()*+,;=:@/?]$/u);
-    var isUserinfoCharacter = RegExp.prototype.test.bind(/^[A-Za-z0-9\-._~!$&'()*+,;=:]$/u);
-    var BYTE_HEX = new Array(256);
-    {
-      const HEX_DIGITS = "0123456789ABCDEF";
-      for (let i = 0; i < 256; i++) {
-        BYTE_HEX[i] = "%" + HEX_DIGITS[i >> 4] + HEX_DIGITS[i & 15];
-      }
-    }
-    function percentEncodeNonAscii(cp) {
-      if (cp < 2048) {
-        return BYTE_HEX[192 | cp >> 6] + BYTE_HEX[128 | cp & 63];
-      }
-      if (cp < 65536) {
-        return BYTE_HEX[224 | cp >> 12] + BYTE_HEX[128 | cp >> 6 & 63] + BYTE_HEX[128 | cp & 63];
-      }
-      return BYTE_HEX[240 | cp >> 18] + BYTE_HEX[128 | cp >> 12 & 63] + BYTE_HEX[128 | cp >> 6 & 63] + BYTE_HEX[128 | cp & 63];
-    }
+    var isPathCharacter = RegExp.prototype.test.bind(/^[\da-z\-._~!$&'()*+,;=:@/]$/iu);
     function stringArrayToHexStripped(input) {
       let acc = "";
       let code = 0;
@@ -48841,105 +48226,91 @@ var require_utils5 = __commonJS({
       }
       return acc;
     }
-    var isHextet = RegExp.prototype.test.bind(/^[\dA-Fa-f]{1,4}$/);
-    var isIPvFuture = RegExp.prototype.test.bind(/^[vV][\dA-Fa-f]+\.[A-Za-z\d\-._~!$&'()*+,;=:]+$/);
-    var isZoneCharacter = RegExp.prototype.test.bind(/^[A-Za-z\d\-._~]$/);
     var nonSimpleDomain = RegExp.prototype.test.bind(/[^!"$&'()*+,\-.;=_`a-z{}~]/u);
-    function isZoneIdentifier(zone) {
-      if (zone.length === 0) return false;
-      for (let i = 0; i < zone.length; i++) {
-        if (isZoneCharacter(zone[i])) continue;
-        if (zone[i] === "%" && i + 2 < zone.length && isHexPair(zone.slice(i + 1, i + 3))) {
-          i += 2;
-          continue;
+    function consumeIsZone(buffer) {
+      buffer.length = 0;
+      return true;
+    }
+    function consumeHextets(buffer, address, output) {
+      if (buffer.length) {
+        const hex = stringArrayToHexStripped(buffer);
+        if (hex !== "") {
+          address.push(hex);
+        } else {
+          output.error = true;
+          return false;
         }
-        return false;
+        buffer.length = 0;
       }
       return true;
     }
-    function compressIPv6ZeroRun(hextets) {
-      let bestStart = -1;
-      let bestLength = 0;
-      let runStart = -1;
-      let runLength = 0;
-      for (let i = 0; i < hextets.length; i++) {
-        if (hextets[i] === "0") {
-          if (runStart === -1) runStart = i;
-          runLength++;
-          if (runLength > bestLength) {
-            bestLength = runLength;
-            bestStart = runStart;
-          }
-        } else {
-          runStart = -1;
-          runLength = 0;
-        }
-      }
-      if (bestLength < 2) return hextets.join(":");
-      const head = hextets.slice(0, bestStart).join(":");
-      const tail = hextets.slice(bestStart + bestLength).join(":");
-      return head + "::" + tail;
-    }
-    function normalizeIPv6Address(input) {
-      const compression = input.indexOf("::");
-      if (compression !== -1 && input.indexOf("::", compression + 1) !== -1) return void 0;
-      const left = compression === -1 ? input.split(":") : input.slice(0, compression).split(":");
-      const right = compression === -1 ? [] : input.slice(compression + 2).split(":");
-      if (compression !== -1) {
-        if (left.length === 1 && left[0] === "") left.length = 0;
-        if (right.length === 1 && right[0] === "") right.length = 0;
-      }
-      const parts = left.concat(right);
-      let hextetCount = 0;
-      for (let i = 0; i < parts.length; i++) {
-        const part = parts[i];
-        if (part === "") return void 0;
-        if (part.indexOf(".") !== -1) {
-          if (i !== parts.length - 1 || compression !== -1 && right.length === 0 || !isIPv4(part)) return void 0;
-          hextetCount += 2;
+    function getIPV6(input) {
+      let tokenCount = 0;
+      const output = { error: false, address: "", zone: "" };
+      const address = [];
+      const buffer = [];
+      let endipv6Encountered = false;
+      let endIpv6 = false;
+      let consume = consumeHextets;
+      for (let i = 0; i < input.length; i++) {
+        const cursor = input[i];
+        if (cursor === "[" || cursor === "]") {
           continue;
         }
-        if (!isHextet(part)) return void 0;
-        parts[i] = parseInt(part, 16).toString(16);
-        hextetCount++;
+        if (cursor === ":") {
+          if (endipv6Encountered === true) {
+            endIpv6 = true;
+          }
+          if (!consume(buffer, address, output)) {
+            break;
+          }
+          if (++tokenCount > 7) {
+            output.error = true;
+            break;
+          }
+          if (i > 0 && input[i - 1] === ":") {
+            endipv6Encountered = true;
+          }
+          address.push(":");
+          continue;
+        } else if (cursor === "%") {
+          if (!consume(buffer, address, output)) {
+            break;
+          }
+          consume = consumeIsZone;
+        } else {
+          buffer.push(cursor);
+          continue;
+        }
       }
-      if (compression === -1) {
-        if (hextetCount !== 8) return void 0;
-        return compressIPv6ZeroRun(parts);
+      if (buffer.length) {
+        if (consume === consumeIsZone) {
+          output.zone = buffer.join("");
+        } else if (endIpv6) {
+          address.push(buffer.join(""));
+        } else {
+          address.push(stringArrayToHexStripped(buffer));
+        }
       }
-      if (hextetCount >= 8) return void 0;
-      const expanded = parts.slice(0, left.length);
-      for (let i = hextetCount; i < 8; i++) expanded.push("0");
-      for (let i = left.length; i < parts.length; i++) expanded.push(parts[i]);
-      return compressIPv6ZeroRun(expanded);
+      output.address = address.join("");
+      return output;
     }
     function normalizeIPv6(host) {
-      const bracketed = host[0] === "[" && host[host.length - 1] === "]";
-      const hasBracket = host[0] === "[" || host[host.length - 1] === "]";
-      if (hasBracket && !bracketed) return { host, isIPV6: false, error: true };
-      let input = bracketed ? host.slice(1, -1) : host;
-      if (bracketed && isIPvFuture(input)) {
-        input = input.toLowerCase();
-        return { host: `[${input}]`, escapedHost: input, isIPV6: false, isIPVFuture: true };
+      if (findToken(host, ":") < 2) {
+        return { host, isIPV6: false };
       }
-      if (findToken(input, ":") < 2) {
-        return { host, isIPV6: false, error: bracketed };
+      const ipv62 = getIPV6(host);
+      if (!ipv62.error) {
+        let newHost = ipv62.address;
+        let escapedHost = ipv62.address;
+        if (ipv62.zone) {
+          newHost += "%" + ipv62.zone;
+          escapedHost += "%25" + ipv62.zone;
+        }
+        return { host: newHost, isIPV6: true, escapedHost };
+      } else {
+        return { host, isIPV6: false };
       }
-      let zoneIdentifier = "";
-      const zoneSeparator = input.indexOf("%");
-      if (zoneSeparator !== -1) {
-        const separatorLength = input.slice(zoneSeparator, zoneSeparator + 3).toLowerCase() === "%25" ? 3 : 1;
-        zoneIdentifier = input.slice(zoneSeparator + separatorLength);
-        if (!isZoneIdentifier(zoneIdentifier)) return { host, isIPV6: false, error: true };
-        input = input.slice(0, zoneSeparator);
-      }
-      const address = normalizeIPv6Address(input);
-      if (address === void 0) return { host, isIPV6: false, error: true };
-      return {
-        host: address + (zoneIdentifier ? "%" + zoneIdentifier : ""),
-        escapedHost: address + (zoneIdentifier ? "%25" + zoneIdentifier : ""),
-        isIPV6: true
-      };
     }
     function findToken(str2, token) {
       let ind = 0;
@@ -48948,8 +48319,8 @@ var require_utils5 = __commonJS({
       }
       return ind;
     }
-    function removeDotSegments(path10) {
-      let input = path10;
+    function removeDotSegments(path11) {
+      let input = path11;
       const output = [];
       let nextSlash = -1;
       let len = 0;
@@ -49023,37 +48394,6 @@ var require_utils5 = __commonJS({
       }
       return output.join("");
     }
-    function removeDotSegmentsRelative(path10) {
-      if (path10 === "" || path10[0] === "/") {
-        return removeDotSegments(path10);
-      }
-      const segments = path10.split("/");
-      const last = segments.length - 1;
-      const output = [];
-      let trailingDirectory = false;
-      for (let i = 0; i <= last; i++) {
-        const segment = segments[i];
-        if (segment === "." || segment === "..") {
-          if (segment === "..") {
-            if (output.length !== 0 && output[output.length - 1] !== "..") {
-              output.pop();
-            } else {
-              output.push("..");
-            }
-          }
-          trailingDirectory = i === last;
-        } else {
-          output.push(segment);
-        }
-      }
-      if (trailingDirectory && output[output.length - 1] !== "..") {
-        output.push("");
-      }
-      if (output.length === 0 || output[0] === "" || output[0].includes(":")) {
-        output.unshift(".");
-      }
-      return output.join("/");
-    }
     var HOST_DELIMS = { "@": "%40", "/": "%2F", "?": "%3F", "#": "%23", ":": "%3A" };
     var HOST_DELIM_RE = /[@/?#:]/g;
     var HOST_DELIM_NO_COLON_RE = /[@/?#]/g;
@@ -49089,8 +48429,7 @@ var require_utils5 = __commonJS({
     function normalizePathEncoding(input) {
       let output = "";
       for (let i = 0; i < input.length; i++) {
-        const ch = input[i];
-        if (ch === "%" && i + 2 < input.length) {
+        if (input[i] === "%" && i + 2 < input.length) {
           const hex = input.slice(i + 1, i + 3);
           if (isHexPair(hex)) {
             const normalizedHex = hex.toUpperCase();
@@ -49104,152 +48443,10 @@ var require_utils5 = __commonJS({
             continue;
           }
         }
-        if (isPathCharacter(ch)) {
-          output += ch;
+        if (isPathCharacter(input[i])) {
+          output += input[i];
         } else {
-          const code = input.charCodeAt(i);
-          if (code < 128) {
-            output += isEscapeSafe(code) ? ch : BYTE_HEX[code];
-          } else if (code < 55296 || code > 57343) {
-            output += percentEncodeNonAscii(code);
-          } else if (code <= 56319 && i + 1 < input.length) {
-            const low = input.charCodeAt(i + 1);
-            if (low >= 56320 && low <= 57343) {
-              output += percentEncodeNonAscii(65536 + (code - 55296 << 10) + (low - 56320));
-              i++;
-            } else {
-              output += percentEncodeNonAscii(65533);
-            }
-          } else {
-            output += percentEncodeNonAscii(65533);
-          }
-        }
-      }
-      return output;
-    }
-    function serializePathEncoding(input, pathNoScheme = false) {
-      let output = "";
-      let firstSegment = pathNoScheme && input[0] !== "/";
-      for (let i = 0; i < input.length; i++) {
-        const ch = input[i];
-        if (ch === "%" && i + 2 < input.length) {
-          const hex = input.slice(i + 1, i + 3);
-          if (isHexPair(hex)) {
-            output += "%" + hex.toUpperCase();
-            i += 2;
-            continue;
-          }
-        }
-        if (ch === "/") {
-          firstSegment = false;
-        }
-        if (isPathCharacter(ch) && (ch !== ":" || !firstSegment)) {
-          output += ch;
-        } else {
-          const code = input.charCodeAt(i);
-          if (code < 128) {
-            output += BYTE_HEX[code];
-          } else if (code < 55296 || code > 57343) {
-            output += percentEncodeNonAscii(code);
-          } else if (code <= 56319 && i + 1 < input.length) {
-            const low = input.charCodeAt(i + 1);
-            if (low >= 56320 && low <= 57343) {
-              output += percentEncodeNonAscii(65536 + (code - 55296 << 10) + (low - 56320));
-              i++;
-            } else {
-              output += percentEncodeNonAscii(65533);
-            }
-          } else {
-            output += percentEncodeNonAscii(65533);
-          }
-        }
-      }
-      return output;
-    }
-    function encodeComponent(input, isAllowed) {
-      let output = "";
-      for (let i = 0; i < input.length; i++) {
-        const ch = input[i];
-        if (ch === "%" && i + 2 < input.length) {
-          const hex = input.slice(i + 1, i + 3);
-          if (isHexPair(hex)) {
-            output += "%" + hex.toUpperCase();
-            i += 2;
-            continue;
-          }
-        }
-        if (isAllowed(ch)) {
-          output += ch;
-        } else {
-          const code = input.charCodeAt(i);
-          if (code < 128) {
-            output += BYTE_HEX[code];
-          } else if (code < 55296 || code > 57343) {
-            output += percentEncodeNonAscii(code);
-          } else if (code <= 56319 && i + 1 < input.length) {
-            const low = input.charCodeAt(i + 1);
-            if (low >= 56320 && low <= 57343) {
-              output += percentEncodeNonAscii(65536 + (code - 55296 << 10) + (low - 56320));
-              i++;
-            } else {
-              output += percentEncodeNonAscii(65533);
-            }
-          } else {
-            output += percentEncodeNonAscii(65533);
-          }
-        }
-      }
-      return output;
-    }
-    function encodeUserinfo(input) {
-      return encodeComponent(input, isUserinfoCharacter);
-    }
-    function encodeQuery(input) {
-      return encodeComponent(input, isQueryFragmentCharacter);
-    }
-    function encodeFragment(input) {
-      return encodeComponent(input, isQueryFragmentCharacter);
-    }
-    function isEscapeSafe(cp) {
-      return cp >= 48 && cp <= 57 || cp >= 65 && cp <= 90 || cp >= 97 && cp <= 122 || cp === 42 || cp === 43 || cp === 45 || cp === 46 || cp === 47 || cp === 64 || cp === 95;
-    }
-    function normalizeQueryFragmentEncoding(input) {
-      let output = "";
-      for (let i = 0; i < input.length; i++) {
-        const ch = input[i];
-        if (ch === "%" && i + 2 < input.length) {
-          const hex = input.slice(i + 1, i + 3);
-          if (isHexPair(hex)) {
-            const normalizedHex = hex.toUpperCase();
-            const decoded = String.fromCharCode(parseInt(normalizedHex, 16));
-            if (isUnreserved(decoded)) {
-              output += decoded;
-            } else {
-              output += "%" + normalizedHex;
-            }
-            i += 2;
-            continue;
-          }
-        }
-        if (isQueryFragmentCharacter(ch)) {
-          output += ch;
-        } else {
-          const code = input.charCodeAt(i);
-          if (code < 128) {
-            output += isEscapeSafe(code) ? ch : BYTE_HEX[code];
-          } else if (code < 55296 || code > 57343) {
-            output += percentEncodeNonAscii(code);
-          } else if (code <= 56319 && i + 1 < input.length) {
-            const low = input.charCodeAt(i + 1);
-            if (low >= 56320 && low <= 57343) {
-              output += percentEncodeNonAscii(65536 + (code - 55296 << 10) + (low - 56320));
-              i++;
-            } else {
-              output += percentEncodeNonAscii(65533);
-            }
-          } else {
-            output += percentEncodeNonAscii(65533);
-          }
+          output += escape(input[i]);
         }
       }
       return output;
@@ -49272,18 +48469,14 @@ var require_utils5 = __commonJS({
     function recomposeAuthority(component) {
       const uriTokens = [];
       if (component.userinfo !== void 0) {
-        uriTokens.push(encodeUserinfo(component.userinfo));
+        uriTokens.push(component.userinfo);
         uriTokens.push("@");
       }
       if (component.host !== void 0) {
-        let host = component.host;
+        let host = unescape(component.host);
         if (!isIPv4(host)) {
-          let ipV6res = normalizeIPv6(host);
-          if (ipV6res.isIPV6 !== true && ipV6res.isIPVFuture !== true) {
-            host = normalizePercentEncoding(host, true);
-            ipV6res = normalizeIPv6(host);
-          }
-          if (ipV6res.isIPV6 === true || ipV6res.isIPVFuture === true) {
+          const ipV6res = normalizeIPv6(host);
+          if (ipV6res.isIPV6 === true) {
             host = `[${ipV6res.escapedHost}]`;
           } else {
             host = reescapeHostDelimiters(host, false);
@@ -49292,12 +48485,8 @@ var require_utils5 = __commonJS({
         uriTokens.push(host);
       }
       if (typeof component.port === "number" || typeof component.port === "string") {
-        const port = String(component.port);
-        if (!isPort(port)) {
-          throw new TypeError("URI port is malformed.");
-        }
         uriTokens.push(":");
-        uriTokens.push(port);
+        uriTokens.push(String(component.port));
       }
       return uriTokens.length ? uriTokens.join("") : void 0;
     }
@@ -49307,14 +48496,8 @@ var require_utils5 = __commonJS({
       reescapeHostDelimiters,
       normalizePercentEncoding,
       normalizePathEncoding,
-      serializePathEncoding,
-      normalizeQueryFragmentEncoding,
-      encodeUserinfo,
-      encodeQuery,
-      encodeFragment,
       escapePreservingEscapes,
       removeDotSegments,
-      removeDotSegmentsRelative,
       isIPv4,
       isUUID,
       normalizeIPv6,
@@ -49328,7 +48511,7 @@ var require_schemes = __commonJS({
   "../canvas-agent/node_modules/fast-uri/lib/schemes.js"(exports2, module2) {
     "use strict";
     var { isUUID } = require_utils5();
-    var URN_REG = /^([\da-z][\d\-a-z]{0,31}):((?:[\w!$'()*+,\-./:;=@]|%[\da-f]{2})+)$/iu;
+    var URN_REG = /([\da-z][\d\-a-z]{0,31}):((?:[\w!$'()*+,\-.:;=@]|%[\da-f]{2})+)/iu;
     var supportedSchemeNames = (
       /** @type {const} */
       [
@@ -49389,10 +48572,9 @@ var require_schemes = __commonJS({
         wsComponent.secure = void 0;
       }
       if (wsComponent.resourceName) {
-        const queryIndex = wsComponent.resourceName.indexOf("?");
-        const path10 = queryIndex === -1 ? wsComponent.resourceName : wsComponent.resourceName.slice(0, queryIndex);
-        wsComponent.path = path10 && path10 !== "/" ? path10 : void 0;
-        wsComponent.query = queryIndex === -1 ? void 0 : wsComponent.resourceName.slice(queryIndex + 1);
+        const [path11, query] = wsComponent.resourceName.split("?");
+        wsComponent.path = path11 && path11 !== "/" ? path11 : void 0;
+        wsComponent.query = query;
         wsComponent.resourceName = void 0;
       }
       wsComponent.fragment = void 0;
@@ -49404,7 +48586,7 @@ var require_schemes = __commonJS({
         return urnComponent;
       }
       const matches = urnComponent.path.match(URN_REG);
-      if (matches && matches[0] === urnComponent.path) {
+      if (matches) {
         const scheme = options2.scheme || urnComponent.scheme || "urn";
         urnComponent.nid = matches[1].toLowerCase();
         urnComponent.nss = matches[2];
@@ -49538,19 +48720,8 @@ var require_schemes = __commonJS({
 var require_fast_uri = __commonJS({
   "../canvas-agent/node_modules/fast-uri/index.js"(exports2, module2) {
     "use strict";
-    var { normalizeIPv6, removeDotSegments, removeDotSegmentsRelative, recomposeAuthority, normalizePercentEncoding, normalizePathEncoding, serializePathEncoding, normalizeQueryFragmentEncoding, encodeQuery, encodeFragment, reescapeHostDelimiters, isIPv4, nonSimpleDomain } = require_utils5();
+    var { normalizeIPv6, removeDotSegments, recomposeAuthority, normalizePercentEncoding, normalizePathEncoding, escapePreservingEscapes, reescapeHostDelimiters, isIPv4, nonSimpleDomain } = require_utils5();
     var { SCHEMES, getSchemeHandler } = require_schemes();
-    var VALID_SCHEME = /^[A-Za-z][A-Za-z0-9+.-]*$/u;
-    var MALFORMED_SCHEME_ERROR = "URI scheme is malformed.";
-    var MALFORMED_HOST_ERROR = "URI host is malformed.";
-    var FORBIDDEN_DOMAIN_HOST_CHARACTER = /[\0-\x20"#/:<>?@[\\\]^`{|}\x7F]/u;
-    function validateScheme(scheme) {
-      const stringScheme = String(scheme);
-      if (!VALID_SCHEME.test(stringScheme)) {
-        throw new TypeError(MALFORMED_SCHEME_ERROR);
-      }
-      return stringScheme;
-    }
     function normalize(uri, options2) {
       if (typeof uri === "string") {
         uri = /** @type {T} */
@@ -49563,37 +48734,7 @@ var require_fast_uri = __commonJS({
     }
     function resolve(baseURI, relativeURI, options2) {
       const schemelessOptions = options2 ? Object.assign({ scheme: "null" }, options2) : { scheme: "null" };
-      const {
-        parsed: baseParsed,
-        malformedAuthorityOrPort: baseMalformed,
-        malformedPercentEncoding: baseMalformedPercentEncoding,
-        malformedSchemeSpecific: baseMalformedSchemeSpecific,
-        malformedHost: baseMalformedHost,
-        malformedScheme: baseMalformedScheme
-      } = parseWithStatus(baseURI, schemelessOptions);
-      const {
-        parsed: relativeParsed,
-        malformedAuthorityOrPort: relativeMalformed,
-        malformedPercentEncoding: relativeMalformedPercentEncoding,
-        malformedSchemeSpecific: relativeMalformedSchemeSpecific,
-        malformedHost: relativeMalformedHost,
-        malformedScheme: relativeMalformedScheme
-      } = parseWithStatus(relativeURI, schemelessOptions);
-      if (baseMalformed || relativeMalformed || baseMalformedPercentEncoding || relativeMalformedPercentEncoding || baseMalformedSchemeSpecific || relativeMalformedSchemeSpecific || baseMalformedHost || relativeMalformedHost || baseMalformedScheme || relativeMalformedScheme) {
-        throw new Error(baseParsed.error || relativeParsed.error || "URI is malformed.");
-      }
-      const resolved = resolveComponent(baseParsed, relativeParsed, schemelessOptions, true);
-      const resolvedSchemeHandler = getSchemeHandler(options2 && options2.scheme || resolved.scheme);
-      const resolvedHost = resolved.host;
-      const resolvedHostIsIP = resolvedHost !== void 0 && resolvedHost !== "" && (isIPv4(resolvedHost) || normalizeIPv6(resolvedHost).isIPV6);
-      if (hasForbiddenDomainHost(resolved, options2 || {}, resolvedSchemeHandler, resolvedHostIsIP)) {
-        throw new Error(MALFORMED_HOST_ERROR);
-      }
-      canonicalizeHost(resolved, options2 || {}, resolvedSchemeHandler, resolvedHostIsIP);
-      const encodedASCIIHost = resolvedHost && resolvedHost.indexOf("%") !== -1 && !new RegExp("\\P{ASCII}", "u").test(resolvedHost);
-      if (resolved.error && !encodedASCIIHost) {
-        throw new Error(resolved.error);
-      }
+      const resolved = resolveComponent(parse4(baseURI, schemelessOptions), parse4(relativeURI, schemelessOptions), schemelessOptions, true);
       schemelessOptions.skipEscape = true;
       return serialize(resolved, schemelessOptions);
     }
@@ -49630,15 +48771,14 @@ var require_fast_uri = __commonJS({
             if (relative.path[0] === "/") {
               target.path = removeDotSegments(relative.path);
             } else {
-              const baseHasAuthority = base.userinfo !== void 0 || base.host !== void 0 || base.port !== void 0;
-              if (baseHasAuthority && !base.path) {
+              if ((base.userinfo !== void 0 || base.host !== void 0 || base.port !== void 0) && !base.path) {
                 target.path = "/" + relative.path;
               } else if (!base.path) {
                 target.path = relative.path;
               } else {
                 target.path = base.path.slice(0, base.path.lastIndexOf("/") + 1) + relative.path;
               }
-              target.path = base.scheme === void 0 && !baseHasAuthority && target.path[0] !== "/" ? removeDotSegmentsRelative(target.path) : removeDotSegments(target.path);
+              target.path = removeDotSegments(target.path);
             }
             target.query = relative.query;
           }
@@ -49654,7 +48794,7 @@ var require_fast_uri = __commonJS({
     function equal(uriA, uriB, options2) {
       const normalizedA = normalizeComparableURI(uriA, options2);
       const normalizedB = normalizeComparableURI(uriB, options2);
-      return normalizedA !== void 0 && normalizedB !== void 0 && normalizedA === normalizedB;
+      return normalizedA !== void 0 && normalizedB !== void 0 && normalizedA.toLowerCase() === normalizedB.toLowerCase();
     }
     function serialize(cmpts, opts) {
       const component = {
@@ -49675,23 +48815,19 @@ var require_fast_uri = __commonJS({
       };
       const options2 = Object.assign({}, opts);
       const uriTokens = [];
-      if (component.scheme) {
-        component.scheme = validateScheme(component.scheme);
-      }
       const schemeHandler = getSchemeHandler(options2.scheme || component.scheme);
       if (schemeHandler && schemeHandler.serialize) schemeHandler.serialize(component, options2);
-      const hasAuthority = component.userinfo !== void 0 || component.host !== void 0 || component.port !== void 0;
-      const schemelessReference = (component.scheme === void 0 || options2.reference === "suffix") && !hasAuthority;
-      const pathNoScheme = !options2.skipEscape && schemelessReference;
       if (component.path !== void 0) {
         if (!options2.skipEscape) {
-          component.path = serializePathEncoding(component.path, pathNoScheme);
+          component.path = escapePreservingEscapes(component.path);
+          if (component.scheme !== void 0) {
+            component.path = component.path.split("%3A").join(":");
+          }
         } else {
           component.path = normalizePercentEncoding(component.path);
         }
       }
       if (options2.reference !== "suffix" && component.scheme) {
-        component.scheme = validateScheme(component.scheme);
         uriTokens.push(component.scheme, ":");
       }
       const authority = recomposeAuthority(component);
@@ -49707,10 +48843,7 @@ var require_fast_uri = __commonJS({
       if (component.path !== void 0) {
         let s = component.path;
         if (!options2.absolutePath && (!schemeHandler || !schemeHandler.absolutePath)) {
-          s = schemelessReference && s[0] !== "/" ? removeDotSegmentsRelative(s) : removeDotSegments(s);
-        }
-        if (schemelessReference) {
-          s = serializePathEncoding(s, true);
+          s = removeDotSegments(s);
         }
         if (authority === void 0 && s[0] === "/" && s[1] === "/") {
           s = "/%2F" + s.slice(2);
@@ -49718,16 +48851,14 @@ var require_fast_uri = __commonJS({
         uriTokens.push(s);
       }
       if (component.query !== void 0) {
-        uriTokens.push("?", encodeQuery(component.query));
+        uriTokens.push("?", component.query);
       }
       if (component.fragment !== void 0) {
-        uriTokens.push("#", encodeFragment(component.fragment));
+        uriTokens.push("#", component.fragment);
       }
       return uriTokens.join("");
     }
     var URI_PARSE = /^(?:([^#/:?]+):)?(?:\/\/((?:([^#/?@]*)@)?(\[[^#/?\]]+\]|[^#/:?]*)(?::(\d*))?))?([^#?]*)(?:\?([^#]*))?(?:#((?:.|[\n\r])*))?/u;
-    var AUTHORITY_PREFIX = /^(?:[^#/:?]+:)?\/\/([^/?#]*)/;
-    var AUTHORITY_INTRODUCER_REGION = /^(?:[^#/:?]+:)?([/\\\t\n\r]*)/;
     function getParseError(parsed, matches) {
       if (matches[2] !== void 0 && parsed.path && parsed.path[0] !== "/") {
         return 'URI path must start with "/" when authority is present.';
@@ -49736,53 +48867,6 @@ var require_fast_uri = __commonJS({
         return "URI port is malformed.";
       }
       return void 0;
-    }
-    function hasMalformedPercentEncoding(component) {
-      if (component === void 0) return false;
-      let percent = component.indexOf("%");
-      while (percent !== -1) {
-        if (percent + 2 >= component.length || !/^[\da-f]{2}$/iu.test(component.slice(percent + 1, percent + 3))) {
-          return true;
-        }
-        percent = component.indexOf("%", percent + 3);
-      }
-      return false;
-    }
-    function isIPLiteral(host) {
-      return host[0] === "[" && host[host.length - 1] === "]";
-    }
-    function hasMalformedComponentPercentEncoding(matches) {
-      const host = matches[4];
-      return hasMalformedPercentEncoding(matches[3]) || host !== void 0 && !isIPLiteral(host) && hasMalformedPercentEncoding(host) || hasMalformedPercentEncoding(matches[6]) || hasMalformedPercentEncoding(matches[7]) || hasMalformedPercentEncoding(matches[8]);
-    }
-    function canonicalizeHost(parsed, options2, schemeHandler, isIP) {
-      if (hasForbiddenDomainHost(parsed, options2, schemeHandler, isIP)) {
-        parsed.error = parsed.error || MALFORMED_HOST_ERROR;
-        return true;
-      }
-      if (!options2.unicodeSupport && (!schemeHandler || !schemeHandler.unicodeSupport) && parsed.host && !isIPLiteral(parsed.host) && (options2.domainHost || schemeHandler && schemeHandler.domainHost) && isIP === false && nonSimpleDomain(parsed.host)) {
-        let url;
-        try {
-          url = new URL("http://" + parsed.host);
-        } catch (e) {
-          parsed.error = parsed.error || "Host's domain name can not be converted to ASCII: " + e;
-          return true;
-        }
-        if (!isHostOnlyURL(url)) {
-          parsed.error = parsed.error || MALFORMED_HOST_ERROR;
-          return true;
-        }
-        parsed.host = url.hostname;
-      }
-      return false;
-    }
-    function hasForbiddenDomainHost(parsed, options2, schemeHandler, isIP) {
-      return Boolean(
-        parsed.host && isIP === false && !isIPLiteral(parsed.host) && (options2.domainHost || schemeHandler && schemeHandler.domainHost) && FORBIDDEN_DOMAIN_HOST_CHARACTER.test(parsed.host)
-      );
-    }
-    function isHostOnlyURL(url) {
-      return url.username === "" && url.password === "" && url.port === "" && url.pathname === "/" && url.search === "" && url.hash === "" && url.hostname !== "";
     }
     function parseWithStatus(uri, opts) {
       const options2 = Object.assign({}, opts);
@@ -49796,36 +48880,12 @@ var require_fast_uri = __commonJS({
         fragment: void 0
       };
       let malformedAuthorityOrPort = false;
-      let malformedPercentEncoding = false;
-      let malformedSchemeSpecific = false;
-      let malformedHost = false;
-      let malformedIPLiteral = false;
-      let malformedScheme = false;
       let isIP = false;
       if (options2.reference === "suffix") {
         if (options2.scheme) {
           uri = options2.scheme + ":" + uri;
         } else {
           uri = "//" + uri;
-        }
-      }
-      const authorityMatch = uri.match(AUTHORITY_PREFIX);
-      if (authorityMatch !== null && authorityMatch[1].indexOf("\\") !== -1) {
-        parsed.error = "URI authority must not contain a literal backslash.";
-        malformedAuthorityOrPort = true;
-      }
-      const introducerMatch = uri.match(AUTHORITY_INTRODUCER_REGION);
-      if (introducerMatch !== null) {
-        const region = introducerMatch[1];
-        const normalizedRegion = region.replace(/[\t\n\r]/g, "");
-        if (normalizedRegion.length >= 2) {
-          if (normalizedRegion.slice(0, 2) !== "//") {
-            parsed.error = parsed.error || "URI authority must not contain a literal backslash.";
-            malformedAuthorityOrPort = true;
-          } else if (region.length !== normalizedRegion.length) {
-            parsed.error = parsed.error || "URI authority introducer must not contain whitespace.";
-            malformedAuthorityOrPort = true;
-          }
         }
       }
       const matches = uri.match(URI_PARSE);
@@ -49837,18 +48897,6 @@ var require_fast_uri = __commonJS({
         parsed.path = matches[6] || "";
         parsed.query = matches[7];
         parsed.fragment = matches[8];
-        if (parsed.scheme !== void 0) {
-          if (VALID_SCHEME.test(parsed.scheme)) {
-            parsed.scheme = parsed.scheme.toLowerCase();
-          } else {
-            parsed.error = parsed.error || MALFORMED_SCHEME_ERROR;
-            malformedScheme = true;
-          }
-        }
-        malformedPercentEncoding = hasMalformedComponentPercentEncoding(matches);
-        if (malformedPercentEncoding) {
-          parsed.error = parsed.error || "URI contains malformed percent-encoding.";
-        }
         if (isNaN(parsed.port)) {
           parsed.port = matches[5];
         }
@@ -49860,16 +48908,9 @@ var require_fast_uri = __commonJS({
         if (parsed.host) {
           const ipv4result = isIPv4(parsed.host);
           if (ipv4result === false) {
-            const bracketedIPLiteral = isIPLiteral(parsed.host);
-            const hasIPLiteralBracket = parsed.host.indexOf("[") !== -1 || parsed.host.indexOf("]") !== -1;
             const ipv6result = normalizeIPv6(parsed.host);
-            isIP = ipv6result.isIPV6 || ipv6result.isIPVFuture === true;
-            malformedIPLiteral = hasIPLiteralBracket && (!bracketedIPLiteral || ipv6result.error === true);
-            parsed.host = isIP ? ipv6result.host : ipv6result.host.toLowerCase();
-            if (malformedIPLiteral) {
-              parsed.error = parsed.error || MALFORMED_HOST_ERROR;
-              malformedAuthorityOrPort = true;
-            }
+            parsed.host = ipv6result.host.toLowerCase();
+            isIP = ipv6result.isIPV6;
           } else {
             isIP = true;
           }
@@ -49887,37 +48928,42 @@ var require_fast_uri = __commonJS({
           parsed.error = parsed.error || "URI is not a " + options2.reference + " reference.";
         }
         const schemeHandler = getSchemeHandler(options2.scheme || parsed.scheme);
-        if (!malformedIPLiteral) {
-          malformedHost = canonicalizeHost(parsed, options2, schemeHandler, isIP);
-        }
-        if (uri.indexOf("%") !== -1 && parsed.host !== void 0 && !malformedIPLiteral) {
-          let host = isIP ? parsed.host : normalizePercentEncoding(parsed.host, true);
-          if (!isIP) {
-            host = normalizePercentEncoding(host.toLowerCase());
+        if (!options2.unicodeSupport && (!schemeHandler || !schemeHandler.unicodeSupport)) {
+          if (parsed.host && (options2.domainHost || schemeHandler && schemeHandler.domainHost) && isIP === false && nonSimpleDomain(parsed.host)) {
+            try {
+              parsed.host = URL.domainToASCII(parsed.host.toLowerCase());
+            } catch (e) {
+              parsed.error = parsed.error || "Host's domain name can not be converted to ASCII: " + e;
+            }
           }
-          parsed.host = isIP || options2.scheme !== "null" ? reescapeHostDelimiters(host, isIP) : host;
         }
         if (!schemeHandler || schemeHandler && !schemeHandler.skipNormalize) {
+          if (uri.indexOf("%") !== -1) {
+            if (parsed.scheme !== void 0) {
+              parsed.scheme = unescape(parsed.scheme);
+            }
+            if (parsed.host !== void 0) {
+              parsed.host = reescapeHostDelimiters(unescape(parsed.host), isIP);
+            }
+          }
           if (parsed.path) {
             parsed.path = normalizePathEncoding(parsed.path);
           }
-          if (parsed.query) {
-            parsed.query = normalizeQueryFragmentEncoding(parsed.query);
-          }
           if (parsed.fragment) {
-            parsed.fragment = normalizeQueryFragmentEncoding(parsed.fragment);
+            try {
+              parsed.fragment = encodeURI(decodeURIComponent(parsed.fragment));
+            } catch {
+              parsed.error = parsed.error || "URI malformed";
+            }
           }
         }
         if (schemeHandler && schemeHandler.parse) {
           schemeHandler.parse(parsed, options2);
-          if (schemeHandler === SCHEMES.urn && parsed.nid === void 0) {
-            malformedSchemeSpecific = true;
-          }
         }
       } else {
         parsed.error = parsed.error || "URI can not be parsed.";
       }
-      return { parsed, malformedAuthorityOrPort, malformedPercentEncoding, malformedSchemeSpecific, malformedHost, malformedScheme };
+      return { parsed, malformedAuthorityOrPort };
     }
     function parse4(uri, opts) {
       return parseWithStatus(uri, opts).parsed;
@@ -49926,28 +48972,20 @@ var require_fast_uri = __commonJS({
       return normalizeStringWithStatus(uri, opts).normalized;
     }
     function normalizeStringWithStatus(uri, opts) {
-      const { parsed, malformedAuthorityOrPort, malformedPercentEncoding, malformedSchemeSpecific, malformedHost, malformedScheme } = parseWithStatus(uri, opts);
+      const { parsed, malformedAuthorityOrPort } = parseWithStatus(uri, opts);
       return {
-        normalized: malformedAuthorityOrPort || malformedPercentEncoding || malformedSchemeSpecific || malformedHost || malformedScheme ? uri : serialize(parsed, opts),
-        malformedAuthorityOrPort,
-        malformedPercentEncoding,
-        malformedSchemeSpecific,
-        malformedHost,
-        malformedScheme
+        normalized: malformedAuthorityOrPort ? uri : serialize(parsed, opts),
+        malformedAuthorityOrPort
       };
     }
     function normalizeComparableURI(uri, opts) {
-      if (typeof uri !== "string" && typeof uri !== "object") {
-        return void 0;
+      if (typeof uri === "string") {
+        const { normalized, malformedAuthorityOrPort } = normalizeStringWithStatus(uri, opts);
+        return malformedAuthorityOrPort ? void 0 : normalized;
       }
-      let value;
-      try {
-        value = typeof uri === "string" ? uri : serialize(uri, opts);
-      } catch {
-        return void 0;
+      if (typeof uri === "object") {
+        return serialize(uri, opts);
       }
-      const { normalized, malformedAuthorityOrPort, malformedPercentEncoding, malformedSchemeSpecific, malformedHost, malformedScheme } = normalizeStringWithStatus(value, opts);
-      return malformedAuthorityOrPort || malformedPercentEncoding || malformedSchemeSpecific || malformedHost || malformedScheme ? void 0 : normalized;
     }
     var fastUri = {
       SCHEMES,
@@ -52900,7 +51938,7 @@ var require_limit = __commonJS({
 });
 
 // ../canvas-agent/node_modules/ajv-formats/dist/index.js
-var require_dist8 = __commonJS({
+var require_dist4 = __commonJS({
   "../canvas-agent/node_modules/ajv-formats/dist/index.js"(exports2, module2) {
     "use strict";
     Object.defineProperty(exports2, "__esModule", { value: true });
@@ -52928,12 +51966,12 @@ var require_dist8 = __commonJS({
         throw new Error(`Unknown format "${name}"`);
       return f;
     };
-    function addFormats(ajv, list, fs8, exportName) {
+    function addFormats(ajv, list, fs9, exportName) {
       var _a;
       var _b;
       (_a = (_b = ajv.opts.code).formats) !== null && _a !== void 0 ? _a : _b.formats = (0, codegen_1._)`require("ajv-formats/dist/formats").${exportName}`;
       for (const f of list)
-        ajv.addFormat(f, fs8[f]);
+        ajv.addFormat(f, fs9[f]);
     }
     module2.exports = exports2 = formatsPlugin;
     Object.defineProperty(exports2, "__esModule", { value: true });
@@ -52943,12 +51981,12 @@ var require_dist8 = __commonJS({
 
 // ../canvas-agent/src/server/http.ts
 var import_express = __toESM(require_express2(), 1);
-import { spawn as spawn4 } from "node:child_process";
+import { spawn as spawn5 } from "node:child_process";
 import { readFile, stat } from "node:fs/promises";
-import path9 from "node:path";
+import path10 from "node:path";
 
 // ../canvas-agent/src/agent/claude.ts
-import { spawn } from "node:child_process";
+import { spawn as spawn2 } from "node:child_process";
 
 // ../canvas-agent/src/config.ts
 import crypto from "node:crypto";
@@ -53059,7 +52097,7 @@ function readPackageVersion() {
 // ../canvas-agent/node_modules/ansi-regex/index.js
 function ansiRegex({ onlyFirst = false } = {}) {
   const ST = "(?:\\u0007|\\u001B\\u005C|\\u009C)";
-  const osc = `(?:(?:\\u001B\\]|\\u009D)[^\\u0007\\u001B\\u009C\\u009D]*${ST})`;
+  const osc = `(?:\\u001B\\][\\s\\S]*?${ST})`;
   const csi = "[\\u001B\\u009B][[\\]()#;?]*(?:\\d{1,4}(?:[;:]\\d{0,4})*)?[\\dA-PR-TZcf-nq-uy=><~]";
   const pattern = `${osc}|${csi}`;
   return new RegExp(pattern, onlyFirst ? void 0 : "g");
@@ -53111,6 +52149,9 @@ function field(value, key) {
 function errorMessage(error2) {
   return error2 instanceof Error ? error2.message : String(error2);
 }
+
+// ../canvas-agent/src/agent/efforts.ts
+import { spawn } from "node:child_process";
 
 // ../canvas-agent/src/agent/runtimes.ts
 import { spawnSync } from "node:child_process";
@@ -53315,9 +52356,9 @@ function detectDesktopApp(id) {
   return { installed: Boolean(found), path: found || "" };
 }
 function readVersion(bin) {
-  const path10 = resolveCommand(bin);
-  if (!path10) return "";
-  const result = spawnSync(path10, ["--version"], { encoding: "utf8", timeout: 12e3 });
+  const path11 = resolveCommand(bin);
+  if (!path11) return "";
+  const result = spawnSync(path11, ["--version"], { encoding: "utf8", timeout: 12e3 });
   const text2 = `${result.stdout || ""}${result.stderr || ""}`.trim().split(/\r?\n/)[0] || "";
   return text2.slice(0, 80);
 }
@@ -53343,6 +52384,107 @@ function isAgentRuntimeId(value) {
   return value === "claude" || value === "codex" || value === "galley";
 }
 
+// ../canvas-agent/src/agent/efforts.ts
+var EFFORT_ORDER = ["minimal", "low", "medium", "high", "xhigh", "max"];
+var GALLEY_EFFORT_LEVELS = ["minimal", "low", "medium", "high", "xhigh"];
+var CLAUDE_FALLBACK_LEVELS = ["low", "medium", "high", "xhigh", "max"];
+var CLAUDE_PROBE_TTL_MS = 10 * 60 * 1e3;
+var CLAUDE_PROBE_TIMEOUT_MS = 8e3;
+var claudeProbeCache = null;
+function isEffortLevel(value) {
+  return typeof value === "string" && EFFORT_ORDER.includes(value);
+}
+function isClaudeEffortLevel(value) {
+  return isEffortLevel(value) && value !== "minimal";
+}
+function sortLevels(levels) {
+  return EFFORT_ORDER.filter((level) => levels.includes(level));
+}
+var LEVEL_DESCRIPTIONS = {
+  minimal: "\u6700\u5FEB\uFF0C\u51E0\u4E4E\u4E0D\u601D\u8003",
+  low: "\u5C11\u91CF\u601D\u8003\uFF0C\u54CD\u5E94\u66F4\u5FEB",
+  medium: "\u5E73\u8861\u901F\u5EA6\u4E0E\u8D28\u91CF",
+  high: "\u66F4\u5145\u5206\u601D\u8003\uFF0C\u66F4\u6162",
+  xhigh: "\u63A5\u8FD1\u4E0A\u9650\u7684\u601D\u8003\u6DF1\u5EA6",
+  max: "\u6700\u6162\uFF0C\u601D\u8003\u6700\u5145\u5206"
+};
+function effortOptions(levels, descriptions = {}) {
+  const merged = { ...LEVEL_DESCRIPTIONS, ...descriptions };
+  return sortLevels(Array.from(new Set(levels))).map((level) => ({ reasoningEffort: level, description: merged[level] }));
+}
+function defaultEffort(levels, preferred = "medium") {
+  const target = isEffortLevel(preferred) ? preferred : "medium";
+  if (levels.includes(target)) return target;
+  const sorted = sortLevels(levels);
+  if (!sorted.length) return "medium";
+  const index = EFFORT_ORDER.indexOf(target);
+  return sorted.reduce((best, level) => Math.abs(EFFORT_ORDER.indexOf(level) - index) < Math.abs(EFFORT_ORDER.indexOf(best) - index) ? level : best, sorted[0]);
+}
+function claudeBin() {
+  return process.env.CLAUDE_BIN || resolveCommand("claude") || "claude";
+}
+async function listClaudeEffortLevels() {
+  if (claudeProbeCache && Date.now() - claudeProbeCache.at < CLAUDE_PROBE_TTL_MS) return claudeProbeCache.levels;
+  const levels = await probeClaudeEffortLevels();
+  claudeProbeCache = { at: Date.now(), levels };
+  return levels;
+}
+function probeClaudeEffortLevels() {
+  return new Promise((resolve) => {
+    let text2 = "";
+    let child;
+    try {
+      child = spawn(claudeBin(), ["--effort", "__infinite_canvas_effort_probe__", "--version"], { stdio: ["ignore", "pipe", "pipe"], windowsHide: true });
+    } catch {
+      resolve(CLAUDE_FALLBACK_LEVELS);
+      return;
+    }
+    const finish = (levels) => {
+      clearTimeout(timer);
+      resolve(levels);
+    };
+    const timer = setTimeout(() => {
+      try {
+        child.kill("SIGTERM");
+      } catch {
+      }
+      finish(CLAUDE_FALLBACK_LEVELS);
+    }, CLAUDE_PROBE_TIMEOUT_MS);
+    child.stdout?.on("data", (chunk) => {
+      text2 += String(chunk);
+    });
+    child.stderr?.on("data", (chunk) => {
+      text2 += String(chunk);
+    });
+    child.on("error", () => finish(CLAUDE_FALLBACK_LEVELS));
+    child.on("close", () => finish(parseClaudeEffortLevels(text2) || CLAUDE_FALLBACK_LEVELS));
+  });
+}
+function parseClaudeEffortLevels(text2) {
+  const match = text2.match(/(?:Valid values|Allowed choices are)\s*:?\s*([a-z,\s]+)\./i);
+  if (!match) return null;
+  const levels = match[1].split(",").map((item) => item.trim().toLowerCase()).filter((item) => isClaudeEffortLevel(item));
+  return levels.length ? sortLevels(levels) : null;
+}
+
+// ../canvas-agent/src/agent/canvas-mcp.ts
+import fs3 from "node:fs";
+import path3 from "node:path";
+import { fileURLToPath as fileURLToPath2 } from "node:url";
+function canvasAgentMcpCommand() {
+  const candidates = [
+    process.env.CANVAS_AGENT_ENTRY || "",
+    process.argv.find((arg) => /index\.(t|j)s$/.test(arg)) || "",
+    fileURLToPath2(new URL("../index.js", import.meta.url)),
+    fileURLToPath2(new URL("../index.ts", import.meta.url))
+  ].filter(Boolean);
+  const entry = path3.resolve(candidates.find((item) => fs3.existsSync(item)) || candidates[0]);
+  const tsx = path3.join(path3.dirname(entry), "..", "node_modules", "tsx", "dist", "cli.mjs");
+  const env = { ELECTRON_RUN_AS_NODE: "1", CANVAS_AGENT_ENTRY: entry };
+  if (process.env.CANVAS_AGENT_CONFIG_DIR) env.CANVAS_AGENT_CONFIG_DIR = process.env.CANVAS_AGENT_CONFIG_DIR;
+  return entry.endsWith(".ts") ? { command: process.execPath, args: [tsx, entry, "mcp"], env } : { command: process.execPath, args: [entry, "mcp"], env };
+}
+
 // ../canvas-agent/src/agent/claude.ts
 var CLAUDE_THREAD_ID = "claude";
 var CLAUDE_BIN = process.env.CLAUDE_BIN || resolveCommand("claude") || "claude";
@@ -53358,28 +52500,34 @@ function interruptClaudeTurn() {
   child.kill("SIGTERM");
   return true;
 }
-function runClaudeTurn({ prompt, emit, model }) {
+function runClaudeTurn({ prompt, emit, model, effort }) {
   const fullPrompt = withAgentPrompt(prompt);
   if (!fullPrompt) return;
   const threadId = CLAUDE_THREAD_ID;
   const turnId = `claude-${Date.now()}`;
   emit("agent_event", { agent: "claude", threadId, turnId, type: "turn.started" });
-  const args = buildArgs(fullPrompt, model);
+  const args = buildArgs(fullPrompt, model, effort);
   startChild(args, { emit, threadId, turnId }, 0);
 }
-function buildArgs(prompt, model) {
+function buildArgs(prompt, model, effort) {
   const args = ["-p", "--output-format", "stream-json", "--verbose", "--include-partial-messages"];
   if (model && model !== "default") args.push("--model", model);
+  if (isClaudeEffortLevel(effort)) args.push("--effort", effort);
+  args.push("--mcp-config", JSON.stringify({ mcpServers: { "infinite-canvas": canvasMcpServerEntry() } }));
   if (currentSessionId) args.push("--resume", currentSessionId);
   args.push(prompt, "--allowedTools", "mcp__infinite-canvas__*");
   return args;
+}
+function canvasMcpServerEntry() {
+  const command = canvasAgentMcpCommand();
+  return { type: "stdio", command: command.command, args: command.args, env: command.env };
 }
 function startChild(args, context, attempt) {
   const state = createState(context);
   const usedResume = args.includes("--resume");
   let child;
   try {
-    child = spawn(CLAUDE_BIN, args, { stdio: ["ignore", "pipe", "pipe"], windowsHide: true });
+    child = spawn2(CLAUDE_BIN, args, { stdio: ["ignore", "pipe", "pipe"], windowsHide: true });
   } catch (error2) {
     context.emit("agent_error", { message: errorMessage(error2) });
     context.emit("agent_event", { agent: "claude", threadId: context.threadId, turnId: context.turnId, type: "turn.completed", status: "failed", error: { message: errorMessage(error2) } });
@@ -53584,257 +52732,10 @@ function withAgentPrompt(prompt) {
 }
 
 // ../canvas-agent/src/agent/galley.ts
-import { spawn as spawn2 } from "node:child_process";
-function galleyBin() {
-  return process.env.GALLEY_BIN || resolveCommand("galley");
-}
-var POLL_INTERVAL_MS = 1500;
-var TIMEOUT_MS = Number(process.env.GALLEY_TURN_TIMEOUT_MS) || 15 * 60 * 1e3;
-var currentSessionId2 = "";
-var currentSessionModel = "";
-var interrupted = false;
-function resetGalleySession() {
-  currentSessionId2 = "";
-  currentSessionModel = "";
-}
-var OPS_PROTOCOL = [
-  "",
-  "## \u753B\u5E03\u64CD\u4F5C\u8F93\u51FA\u534F\u8BAE\uFF08\u91CD\u8981\uFF09",
-  "\u4F60\u65E0\u6CD5\u76F4\u63A5\u8C03\u7528 MCP \u5DE5\u5177\u3002\u9700\u8981\u4FEE\u6539\u753B\u5E03\u65F6\uFF0C\u5728\u56DE\u7B54\u91CC\u8FFD\u52A0\u4E00\u4E2A ```canvas-ops \u4EE3\u7801\u5757\uFF0C\u5185\u5BB9\u4E3A JSON \u6570\u7EC4\uFF0C\u5143\u7D20\u5F62\u5982\uFF1A",
-  "```canvas-ops",
-  '[{ "type": "add_text_nodes", "items": [{ "text": "\u793A\u4F8B" }] }]',
-  "```",
-  "\u53EF\u7528 type \u4E0E MCP \u5DE5\u5177\u540C\u540D\u8BED\u4E49\uFF1Aadd_node / add_text_nodes / update_node / delete_nodes / create_image_prompt_flow / create_generation_flow\u3002",
-  "\u4E0D\u9700\u8981\u6539\u753B\u5E03\u65F6\u4E0D\u8981\u8F93\u51FA\u8BE5\u4EE3\u7801\u5757\u3002"
-].join("\n");
-async function runGalleyTurn({ prompt, emit, callTool, model }) {
-  if (!prompt.trim()) return;
-  const threadId = "galley";
-  const turnId = `galley-${Date.now()}`;
-  interrupted = false;
-  emit("agent_event", { agent: "galley", threadId, turnId, type: "turn.started" });
-  try {
-    const task = `${AGENT_PROMPT}
-${OPS_PROTOCOL}
+import { spawn as spawn3 } from "node:child_process";
 
-\u7528\u6237\u8BF7\u6C42\uFF1A${prompt}`;
-    const { sessionId, baseline } = await dispatch(task, model, emit);
-    const text2 = await waitForAnswer(sessionId, baseline);
-    const { clean, ops } = extractOps(text2);
-    if (ops.length) {
-      try {
-        await callTool("canvas_apply_ops", { ops });
-      } catch (error2) {
-        emit("agent_log", { text: `\u753B\u5E03\u64CD\u4F5C\u5931\u8D25\uFF1A${errorMessage(error2)}` });
-      }
-    }
-    emit("agent_event", {
-      agent: "galley",
-      threadId,
-      turnId,
-      type: "item.completed",
-      item: { id: `galley-${Date.now()}`, type: "agent_message", text: clean }
-    });
-    emit("agent_event", { agent: "galley", threadId, turnId, type: "turn.completed", status: "completed" });
-    emit("agent_done", { agent: "galley", code: 0 });
-  } catch (error2) {
-    const message = errorMessage(error2);
-    emit("agent_error", { message });
-    emit("agent_event", { agent: "galley", threadId, turnId, type: "turn.completed", status: "failed", error: { message } });
-    emit("agent_done", { agent: "galley", code: 1 });
-  }
-}
-async function dispatch(task, model, emit) {
-  const wanted = model && model !== "default" ? model : "";
-  if (currentSessionId2 && currentSessionModel !== wanted) {
-    emit("agent_log", { text: `\u6A21\u578B\u5DF2\u5207\u6362\u4E3A ${wanted || "\u8DDF\u968F Galley"}\uFF0C\u65B0\u5EFA Galley \u4F1A\u8BDD` });
-    resetGalleySession();
-  }
-  if (currentSessionId2) {
-    const baseline = await lastTurnIndex(currentSessionId2);
-    try {
-      await runCli(["session", "send", currentSessionId2, task]);
-      emit("agent_log", { text: `Galley session: ${currentSessionId2}\uFF08\u7EED\u63A5\uFF09` });
-      return { sessionId: currentSessionId2, baseline };
-    } catch (error2) {
-      emit("agent_log", { text: `Galley \u7EED\u63A5\u5931\u8D25\uFF0C\u6539\u4E3A\u65B0\u4F1A\u8BDD\uFF1A${errorMessage(error2)}` });
-      currentSessionId2 = "";
-    }
-  }
-  const sessionId = await createSession(task, model);
-  currentSessionId2 = sessionId;
-  currentSessionModel = model && model !== "default" ? model : "";
-  emit("agent_log", { text: `Galley session: ${sessionId}` });
-  return { sessionId, baseline: -1 };
-}
-async function interruptGalleyTurn() {
-  if (!currentSessionId2) return false;
-  interrupted = true;
-  try {
-    await runCli(["session", "stop", currentSessionId2]);
-    return true;
-  } catch {
-    return false;
-  }
-}
-async function listGalleyModels() {
-  const output = await runCli(["llm", "list"]);
-  const rows = output.split(/\r?\n/).map((line) => line.trim()).filter(Boolean).flatMap((line) => {
-    try {
-      return [JSON.parse(line)];
-    } catch {
-      return [];
-    }
-  });
-  const data = rows.map((row) => {
-    const name = String(row.displayName || row.name || "").trim();
-    if (!name) return null;
-    return {
-      id: String(row.key || name),
-      model: name,
-      displayName: name,
-      defaultReasoningEffort: "medium",
-      supportedReasoningEfforts: [],
-      isDefault: Boolean(row.isCurrent)
-    };
-  }).filter(Boolean);
-  return {
-    data: [
-      { id: "default", model: "default", displayName: "\u8DDF\u968F Galley \u5F53\u524D\u6A21\u578B", defaultReasoningEffort: "medium", supportedReasoningEfforts: [], isDefault: !rows.some((row) => row.isCurrent) },
-      ...data
-    ]
-  };
-}
-async function createSession(task, model) {
-  const args = ["session", "new", "--supervisor", "canvas-agent"];
-  if (model && model !== "default") args.push("--llm", model);
-  args.push(task);
-  const output = await runCli(args);
-  const line = output.split(/\r?\n/).filter(Boolean).pop() || "{}";
-  const payload = JSON.parse(line);
-  const id = payload.session?.id;
-  if (!id) throw new Error(payload.message || payload.error || "Galley \u4F1A\u8BDD\u521B\u5EFA\u5931\u8D25");
-  return id;
-}
-async function lastTurnIndex(sessionId) {
-  const messages = await showMessages(sessionId, 4);
-  return messages.reduce((max, item) => Math.max(max, Number(item.turnIndex) || 0), 0);
-}
-async function waitForAnswer(sessionId, baseline) {
-  const deadline = Date.now() + TIMEOUT_MS;
-  while (Date.now() < deadline) {
-    if (interrupted) throw new Error("\u5DF2\u505C\u6B62\u672C\u8F6E Galley \u4EFB\u52A1");
-    const messages = await showMessages(sessionId, 8);
-    const answer = messages.filter((item) => item.role === "agent" && String(item.content || "").trim() && (Number(item.turnIndex) || 0) > baseline).pop();
-    if (answer?.content) return answer.content;
-    await new Promise((resolve) => setTimeout(resolve, POLL_INTERVAL_MS));
-  }
-  throw new Error("Galley \u4F1A\u8BDD\u8D85\u65F6\u672A\u8FD4\u56DE\u7ED3\u679C");
-}
-async function showMessages(sessionId, tail) {
-  const output = await runCli(["session", "show", sessionId, "--tail", String(tail)]);
-  return output.split(/\r?\n/).filter(Boolean).flatMap((line) => {
-    try {
-      return [JSON.parse(line)];
-    } catch {
-      return [];
-    }
-  });
-}
-function decodeOutput(buffer) {
-  if (!buffer.length) return "";
-  try {
-    return new TextDecoder("utf-8", { fatal: true }).decode(buffer);
-  } catch {
-    try {
-      return new TextDecoder("gbk").decode(buffer);
-    } catch {
-      return buffer.toString("latin1");
-    }
-  }
-}
-function friendlyCliError(detail) {
-  if (/不是内部或外部命令|is not recognized as an internal or external command/i.test(detail)) {
-    return "\u672A\u627E\u5230 Galley \u547D\u4EE4\u884C\u5DE5\u5177\uFF08galley.exe\uFF09\u3002\u8BF7\u5148\u6253\u5F00\u4E00\u6B21 Galley \u684C\u9762\u7248\uFF08\u9996\u6B21\u542F\u52A8\u4F1A\u767B\u8BB0 CLI \u4F4D\u7F6E\uFF09\uFF0C\u6216\u5728\u8BBE\u7F6E\u91CC\u91CD\u65B0\u8FDE\u63A5 Agent\u3002";
-  }
-  return detail;
-}
-function runCli(args) {
-  return new Promise((resolve, reject) => {
-    const bin = galleyBin();
-    if (!bin) {
-      reject(new Error("\u672A\u627E\u5230 Galley \u547D\u4EE4\u884C\u5DE5\u5177\uFF08galley.exe\uFF09\u3002\u8BF7\u5148\u6253\u5F00\u4E00\u6B21 Galley \u684C\u9762\u7248\uFF08\u9996\u6B21\u542F\u52A8\u4F1A\u767B\u8BB0 CLI \u4F4D\u7F6E\uFF09\uFF0C\u6216\u8BBE\u7F6E\u73AF\u5883\u53D8\u91CF GALLEY_BIN \u6307\u5411 galley.exe\u3002"));
-      return;
-    }
-    const useShell = process.platform === "win32" && /\.(cmd|bat)$/i.test(bin);
-    const child = spawn2(bin, args, { stdio: ["ignore", "pipe", "pipe"], shell: useShell, windowsHide: true });
-    const out = [];
-    const errOut = [];
-    child.stdout?.on("data", (chunk) => out.push(chunk));
-    child.stderr?.on("data", (chunk) => errOut.push(chunk));
-    child.on("error", (error2) => reject(new Error(`\u65E0\u6CD5\u542F\u52A8 Galley\uFF1A${error2.message}`)));
-    child.on("close", (code) => {
-      if (code === 0) {
-        resolve(decodeOutput(Buffer.concat(out)));
-        return;
-      }
-      reject(new Error(friendlyCliError(decodeOutput(Buffer.concat(errOut)).trim()) || `galley \u9000\u51FA\u7801 ${code}`));
-    });
-  });
-}
-function extractOps(text2) {
-  const ops = [];
-  const clean = text2.replace(/```canvas-ops\s*([\s\S]*?)```/g, (_match, body) => {
-    try {
-      const parsed = JSON.parse(body.trim());
-      if (Array.isArray(parsed)) ops.push(...parsed);
-      else if (parsed && typeof parsed === "object") ops.push(parsed);
-    } catch {
-    }
-    return "";
-  });
-  const withoutSuggestion = clean.replace(/<next-suggestion>[\s\S]*?<\/next-suggestion>/gi, "").trim();
-  return { clean: withoutSuggestion, ops };
-}
-
-// ../canvas-agent/src/agent/runtime-mcp.ts
-import { execFile } from "node:child_process";
-var CLAUDE_BIN2 = process.env.CLAUDE_BIN || resolveCommand("claude") || "claude";
-var ANSI = /\u001b\[[0-9;]*m/g;
-function runClaude(argv, timeoutMs = 3e4) {
-  return new Promise((resolve, reject) => {
-    execFile(CLAUDE_BIN2, argv, { timeout: timeoutMs, maxBuffer: 8 * 1024 * 1024, env: process.env }, (error2, stdout, stderr) => {
-      const text2 = `${stdout || ""}${stderr || ""}`.trim();
-      if (text2) return resolve(text2);
-      if (error2) return reject(error2);
-      resolve(text2);
-    });
-  });
-}
-function parseClaudeMcpList(text2) {
-  const servers = [];
-  for (const raw of text2.split(/\r?\n/)) {
-    const line = raw.replace(ANSI, "").trim();
-    const head = line.match(/^([^:]+):\s+(.+)$/);
-    if (!head) continue;
-    const name = head[1].trim();
-    const rest = head[2];
-    const mark = rest.match(/(✔|✓|✘|✗)\s*(.*)$/);
-    const ready = mark ? /^[✔✓]$/.test(mark[1]) : false;
-    const detail = (mark ? mark[2] : rest).replace(/^[—-]\s*/, "").trim();
-    servers.push({ name, status: ready ? "ready" : "failed", detail: detail || (ready ? "\u5DF2\u8FDE\u63A5" : "\u8FDE\u63A5\u5931\u8D25") });
-  }
-  return servers;
-}
-async function listClaudeMcpServers() {
-  const output = await runClaude(["mcp", "list"]);
-  return parseClaudeMcpList(output);
-}
-
-// ../canvas-agent/src/agent/codex.ts
-import fs6 from "node:fs/promises";
-import os4 from "node:os";
-import path7 from "node:path";
+// ../canvas-agent/src/canvas/operations.ts
+import crypto2 from "node:crypto";
 
 // ../canvas-agent/node_modules/zod/v3/external.js
 var external_exports = {};
@@ -54314,8 +53215,8 @@ function getErrorMap() {
 
 // ../canvas-agent/node_modules/zod/v3/helpers/parseUtil.js
 var makeIssue = (params) => {
-  const { data, path: path10, errorMaps, issueData } = params;
-  const fullPath = [...path10, ...issueData.path || []];
+  const { data, path: path11, errorMaps, issueData } = params;
+  const fullPath = [...path11, ...issueData.path || []];
   const fullIssue = {
     ...issueData,
     path: fullPath
@@ -54431,11 +53332,11 @@ var errorUtil;
 
 // ../canvas-agent/node_modules/zod/v3/types.js
 var ParseInputLazyPath = class {
-  constructor(parent, value, path10, key) {
+  constructor(parent, value, path11, key) {
     this._cachedPath = [];
     this.parent = parent;
     this.data = value;
-    this._path = path10;
+    this._path = path11;
     this._key = key;
   }
   get path() {
@@ -57877,11 +56778,883 @@ var coerce = {
 };
 var NEVER = INVALID;
 
+// ../canvas-agent/src/canvas/schemas.ts
+var recordSchema = external_exports.record(external_exports.unknown());
+var positionSchema = external_exports.object({ x: external_exports.number(), y: external_exports.number() });
+var viewportSchema = external_exports.object({ x: external_exports.number(), y: external_exports.number(), k: external_exports.number() });
+var nodeTypeSchema = external_exports.enum(["image", "text", "config", "video", "audio"]);
+var generationModeSchema = external_exports.enum(["text", "image", "video", "audio"]);
+var toolNames = [
+  "site_navigate",
+  "canvas_list_projects",
+  "canvas_get_state",
+  "canvas_get_selection",
+  "canvas_export_snapshot",
+  "canvas_apply_ops",
+  "canvas_create_node",
+  "canvas_create_attachment_nodes",
+  "canvas_create_text_node",
+  "canvas_create_text_nodes",
+  "canvas_create_config_node",
+  "canvas_create_image_prompt_flow",
+  "canvas_create_generation_flow",
+  "canvas_generate_text",
+  "canvas_generate_image",
+  "canvas_generate_video",
+  "canvas_generate_audio",
+  "canvas_update_node",
+  "canvas_update_node_text",
+  "canvas_move_nodes",
+  "canvas_resize_node",
+  "canvas_delete_nodes",
+  "canvas_connect_nodes",
+  "canvas_select_nodes",
+  "canvas_set_viewport",
+  "canvas_run_generation",
+  "generation_get_status",
+  "workbench_image_get_config",
+  "workbench_image_generate",
+  "workbench_video_get_config",
+  "workbench_video_generate",
+  "prompts_search",
+  "assets_list",
+  "assets_add"
+];
+var canvasOpTypes = ["add_node", "update_node", "delete_node", "delete_connections", "connect_nodes", "set_viewport", "select_nodes", "run_generation"];
+var canvasOpTypeAliases = {
+  addnode: "add_node",
+  createnode: "add_node",
+  insertnode: "add_node",
+  newnode: "add_node",
+  appendnode: "add_node",
+  updatenode: "update_node",
+  modifynode: "update_node",
+  editnode: "update_node",
+  patchnode: "update_node",
+  movenode: "update_node",
+  deletenode: "delete_node",
+  deletenodes: "delete_node",
+  removenode: "delete_node",
+  removenodes: "delete_node",
+  deleteconnections: "delete_connections",
+  removeconnections: "delete_connections",
+  disconnectnodes: "delete_connections",
+  disconnect: "delete_connections",
+  connectnodes: "connect_nodes",
+  addconnection: "connect_nodes",
+  connect: "connect_nodes",
+  setviewport: "set_viewport",
+  setview: "set_viewport",
+  selectnodes: "select_nodes",
+  select: "select_nodes",
+  rungeneration: "run_generation"
+};
+function normalizeCanvasOpType(value) {
+  if (typeof value !== "string") return value;
+  const trimmed = value.trim();
+  if (canvasOpTypes.includes(trimmed)) return trimmed;
+  const key = trimmed.toLowerCase().replace(/[^a-z0-9]/g, "");
+  return canvasOpTypeAliases[key] ?? value;
+}
+var canvasOpUnion = external_exports.discriminatedUnion("type", [
+  external_exports.object({ type: external_exports.literal("add_node"), nodeType: nodeTypeSchema.optional(), id: external_exports.string().optional(), title: external_exports.string().optional(), x: external_exports.number().optional(), y: external_exports.number().optional(), width: external_exports.number().optional(), height: external_exports.number().optional(), position: positionSchema.optional(), metadata: recordSchema.optional() }).passthrough(),
+  external_exports.object({ type: external_exports.literal("update_node"), id: external_exports.string(), patch: recordSchema.optional(), metadata: recordSchema.optional() }).passthrough(),
+  external_exports.object({ type: external_exports.literal("delete_node"), id: external_exports.string().optional(), ids: external_exports.array(external_exports.string()).optional() }).passthrough(),
+  external_exports.object({ type: external_exports.literal("delete_connections"), id: external_exports.string().optional(), ids: external_exports.array(external_exports.string()).optional(), all: external_exports.boolean().optional() }).passthrough(),
+  external_exports.object({ type: external_exports.literal("connect_nodes"), id: external_exports.string().optional(), fromNodeId: external_exports.string(), toNodeId: external_exports.string() }).passthrough(),
+  external_exports.object({ type: external_exports.literal("set_viewport"), viewport: viewportSchema }).passthrough(),
+  external_exports.object({ type: external_exports.literal("select_nodes"), ids: external_exports.array(external_exports.string()) }).passthrough(),
+  external_exports.object({ type: external_exports.literal("run_generation"), nodeId: external_exports.string(), mode: generationModeSchema.optional(), prompt: external_exports.string().optional() }).passthrough()
+]);
+var canvasOpSchema = external_exports.preprocess((value) => {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return value;
+  const op = value;
+  return { ...op, type: normalizeCanvasOpType(op.type) };
+}, canvasOpUnion);
+var textNodeSchema = external_exports.object({
+  text: external_exports.string(),
+  title: external_exports.string().optional(),
+  x: external_exports.number().optional(),
+  y: external_exports.number().optional(),
+  width: external_exports.number().optional(),
+  height: external_exports.number().optional()
+});
+var generationOptionsSchema = external_exports.object({
+  model: external_exports.string().optional(),
+  size: external_exports.string().optional(),
+  quality: external_exports.string().optional(),
+  count: external_exports.number().optional(),
+  seconds: external_exports.string().optional(),
+  vquality: external_exports.string().optional(),
+  generateAudio: external_exports.string().optional(),
+  watermark: external_exports.string().optional(),
+  videoMode: external_exports.string().optional(),
+  audioVoice: external_exports.string().optional(),
+  audioFormat: external_exports.string().optional(),
+  audioSpeed: external_exports.string().optional(),
+  audioInstructions: external_exports.string().optional()
+});
+var generationFlowSchema = external_exports.object({
+  prompt: external_exports.string(),
+  title: external_exports.string().optional(),
+  x: external_exports.number().optional(),
+  y: external_exports.number().optional(),
+  referenceNodeIds: external_exports.array(external_exports.string()).optional()
+});
+var toolInputSchemas = {
+  site_navigate: external_exports.object({ path: external_exports.string() }),
+  canvas_list_projects: external_exports.object({ keyword: external_exports.string().optional(), page: external_exports.number().optional(), pageSize: external_exports.number().optional() }),
+  canvas_get_state: external_exports.object({}).passthrough(),
+  canvas_get_selection: external_exports.object({}).passthrough(),
+  canvas_export_snapshot: external_exports.object({}).passthrough(),
+  canvas_apply_ops: external_exports.object({ ops: external_exports.array(canvasOpSchema) }),
+  canvas_create_node: external_exports.object({ nodeType: nodeTypeSchema, title: external_exports.string().optional(), x: external_exports.number().optional(), y: external_exports.number().optional(), width: external_exports.number().optional(), height: external_exports.number().optional(), metadata: recordSchema.optional() }),
+  canvas_create_attachment_nodes: external_exports.object({ attachmentIds: external_exports.array(external_exports.string()).min(1), x: external_exports.number().optional(), y: external_exports.number().optional(), gap: external_exports.number().optional(), direction: external_exports.enum(["row", "column"]).optional() }),
+  canvas_create_text_node: external_exports.object({ text: external_exports.string().optional(), x: external_exports.number().optional(), y: external_exports.number().optional(), title: external_exports.string().optional(), width: external_exports.number().optional(), height: external_exports.number().optional() }),
+  canvas_create_text_nodes: external_exports.object({ items: external_exports.array(textNodeSchema).min(1), x: external_exports.number().optional(), y: external_exports.number().optional(), gap: external_exports.number().optional(), direction: external_exports.enum(["row", "column"]).optional() }),
+  canvas_create_config_node: external_exports.object({ prompt: external_exports.string().optional(), mode: generationModeSchema.optional(), title: external_exports.string().optional(), x: external_exports.number().optional(), y: external_exports.number().optional(), width: external_exports.number().optional(), height: external_exports.number().optional(), autoRun: external_exports.boolean().optional() }).merge(generationOptionsSchema),
+  canvas_create_image_prompt_flow: external_exports.object({ prompt: external_exports.string(), x: external_exports.number().optional(), y: external_exports.number().optional(), autoRun: external_exports.boolean().optional() }).merge(generationOptionsSchema),
+  canvas_create_generation_flow: generationFlowSchema.extend({ mode: generationModeSchema.optional(), autoRun: external_exports.boolean().optional() }).merge(generationOptionsSchema),
+  canvas_generate_text: generationFlowSchema.merge(generationOptionsSchema),
+  canvas_generate_image: generationFlowSchema.merge(generationOptionsSchema),
+  canvas_generate_video: generationFlowSchema.merge(generationOptionsSchema),
+  canvas_generate_audio: generationFlowSchema.merge(generationOptionsSchema),
+  canvas_update_node: external_exports.object({ id: external_exports.string(), patch: recordSchema.optional(), metadata: recordSchema.optional() }),
+  canvas_update_node_text: external_exports.object({ id: external_exports.string(), text: external_exports.string(), title: external_exports.string().optional() }),
+  canvas_move_nodes: external_exports.object({ items: external_exports.array(external_exports.object({ id: external_exports.string(), x: external_exports.number().optional(), y: external_exports.number().optional(), dx: external_exports.number().optional(), dy: external_exports.number().optional() })).min(1) }),
+  canvas_resize_node: external_exports.object({ id: external_exports.string(), width: external_exports.number(), height: external_exports.number(), freeResize: external_exports.boolean().optional() }),
+  canvas_delete_nodes: external_exports.object({ ids: external_exports.array(external_exports.string()).min(1) }),
+  canvas_connect_nodes: external_exports.object({ connections: external_exports.array(external_exports.object({ fromNodeId: external_exports.string(), toNodeId: external_exports.string() })).min(1) }),
+  canvas_select_nodes: external_exports.object({ ids: external_exports.array(external_exports.string()) }),
+  canvas_set_viewport: external_exports.object({ viewport: viewportSchema }),
+  canvas_run_generation: external_exports.object({ nodeId: external_exports.string(), mode: generationModeSchema.optional(), prompt: external_exports.string().optional() }),
+  generation_get_status: external_exports.object({ scope: external_exports.enum(["all", "canvas", "image", "video"]).optional(), taskId: external_exports.string().optional(), nodeIds: external_exports.array(external_exports.string()).optional(), limit: external_exports.number().optional() }),
+  workbench_image_get_config: external_exports.object({}).passthrough(),
+  workbench_image_generate: external_exports.object({ prompt: external_exports.string(), model: external_exports.string().optional(), quality: external_exports.string().optional(), size: external_exports.string().optional(), count: external_exports.number().optional(), run: external_exports.boolean().optional() }),
+  workbench_video_get_config: external_exports.object({}).passthrough(),
+  workbench_video_generate: external_exports.object({ prompt: external_exports.string(), model: external_exports.string().optional(), size: external_exports.string().optional(), seconds: external_exports.string().optional(), resolution: external_exports.string().optional(), generateAudio: external_exports.boolean().optional(), watermark: external_exports.boolean().optional(), mode: external_exports.enum(["frames", "reference"]).optional(), run: external_exports.boolean().optional() }),
+  prompts_search: external_exports.object({ keyword: external_exports.string().optional(), category: external_exports.string().optional(), tags: external_exports.array(external_exports.string()).optional(), page: external_exports.number().optional(), pageSize: external_exports.number().optional() }),
+  assets_list: external_exports.object({ kind: external_exports.enum(["all", "text", "image", "video"]).optional(), keyword: external_exports.string().optional(), page: external_exports.number().optional(), pageSize: external_exports.number().optional() }),
+  assets_add: external_exports.object({ kind: external_exports.enum(["text", "image"]), title: external_exports.string(), content: external_exports.string().optional(), imageUrl: external_exports.string().optional(), tags: external_exports.array(external_exports.string()).optional(), source: external_exports.string().optional(), note: external_exports.string().optional() })
+};
+var toolDescriptions = {
+  site_navigate: "\u8DF3\u8F6C\u7F51\u7AD9\u9875\u9762\u3002path \u53EF\u4E3A / (\u9996\u9875)\u3001/canvas (\u6211\u7684\u753B\u5E03)\u3001/canvas/:id (\u6307\u5B9A\u753B\u5E03)\u3001/image (\u751F\u56FE\u5DE5\u4F5C\u53F0)\u3001/video (\u89C6\u9891\u521B\u4F5C\u53F0)\u3001/prompts (\u63D0\u793A\u8BCD\u5E93)\u3001/assets (\u6211\u7684\u7D20\u6750)\u3001/config (\u914D\u7F6E)\u3002\u64CD\u4F5C\u753B\u5E03\u524D\u82E5\u4E0D\u5728\u753B\u5E03\u9875\uFF0C\u5148\u7528\u672C\u5DE5\u5177\u6253\u5F00\u753B\u5E03\u3002",
+  canvas_list_projects: "\u5217\u51FA\u7528\u6237\u5168\u90E8\u753B\u5E03\uFF08\u4EC5\u6807\u9898\u3001\u521B\u5EFA/\u66F4\u65B0\u65F6\u95F4\u3001\u8282\u70B9\u6570\u3001\u8FDE\u7EBF\u6570\uFF0C\u4E0D\u542B\u5B8C\u6574\u6570\u636E\uFF09\uFF0C\u652F\u6301 keyword \u641C\u7D22\u548C page/pageSize \u5206\u9875\u3002\u8FD4\u56DE\u7684 id \u53EF\u914D\u5408 site_navigate \u8DF3\u8F6C\u5230 /canvas/:id \u6253\u5F00\u5BF9\u5E94\u753B\u5E03\u3002",
+  canvas_get_state: "\u8BFB\u53D6\u5F53\u524D\u7F51\u9875\u753B\u5E03\u7684\u8282\u70B9\u3001\u8FDE\u7EBF\u3001\u9009\u533A\u548C\u89C6\u53E3\u3002",
+  canvas_get_selection: "\u8BFB\u53D6\u5F53\u524D\u7F51\u9875\u753B\u5E03\u9009\u4E2D\u7684\u8282\u70B9\u3002",
+  canvas_export_snapshot: "\u5BFC\u51FA\u5F53\u524D\u753B\u5E03\u5FEB\u7167\uFF0C\u7528\u4E8E\u7406\u89E3\u5E03\u5C40\u3002",
+  canvas_apply_ops: "\u6279\u91CF\u64CD\u4F5C\u5F53\u524D\u7F51\u9875\u753B\u5E03\u3002ops \u652F\u6301 add_node\u3001update_node\u3001delete_node\u3001delete_connections\u3001connect_nodes\u3001set_viewport\u3001select_nodes\u3001run_generation\u3002",
+  canvas_create_node: "\u521B\u5EFA\u4EFB\u610F\u7C7B\u578B\u8282\u70B9\uFF1Atext\u3001image\u3001config\u3001video\u3001audio\u3002\u9002\u5408\u521B\u5EFA\u5360\u4F4D\u56FE\u3001\u5A92\u4F53\u5360\u4F4D\u3001\u914D\u7F6E\u8282\u70B9\u6216\u81EA\u5B9A\u4E49 metadata \u8282\u70B9\u3002",
+  canvas_create_attachment_nodes: "\u628A\u5F53\u524D\u5BF9\u8BDD\u4E2D\u7528\u6237\u4E0A\u4F20\u7684\u56FE\u7247\u9644\u4EF6\u521B\u5EFA\u6210\u771F\u5B9E\u753B\u5E03\u56FE\u7247\u8282\u70B9\u3002attachmentIds \u4F7F\u7528\u672C\u8F6E\u9644\u4EF6\u6E05\u5355\u4E2D\u7684 ID\uFF1B\u8FD4\u56DE\u7684\u8282\u70B9 ID \u53EF\u4F20\u7ED9 canvas_create_generation_flow.referenceNodeIds \u4F5C\u4E3A\u751F\u6210\u53C2\u8003\u56FE\u3002",
+  canvas_create_text_node: "\u5728\u5F53\u524D\u753B\u5E03\u521B\u5EFA\u5355\u4E2A\u6587\u672C\u8282\u70B9\u3002",
+  canvas_create_text_nodes: "\u6279\u91CF\u521B\u5EFA\u6587\u672C\u8282\u70B9\uFF0C\u9002\u5408\u751F\u6210\u6807\u9898\u3001\u6BB5\u843D\u3001\u811A\u672C\u3001\u8BF4\u660E\u7B49\u5185\u5BB9\u5757\u3002",
+  canvas_create_config_node: "\u521B\u5EFA\u751F\u6210\u914D\u7F6E\u8282\u70B9\uFF0C\u53EF\u6307\u5B9A text/image/video/audio \u6A21\u5F0F\u548C\u751F\u6210\u53C2\u6570\uFF0C\u53EF\u9009\u62E9\u7ACB\u5373\u89E6\u53D1\u751F\u6210\u3002",
+  canvas_create_image_prompt_flow: "\u521B\u5EFA\u63D0\u793A\u8BCD\u6587\u672C\u8282\u70B9\u548C\u56FE\u7247\u751F\u6210\u914D\u7F6E\u8282\u70B9\uFF0C\u5E76\u81EA\u52A8\u8FDE\u7EBF\uFF0C\u53EF\u9009\u62E9\u7ACB\u5373\u89E6\u53D1\u751F\u56FE\u3002",
+  canvas_create_generation_flow: "\u521B\u5EFA\u901A\u7528\u751F\u6210\u6D41\u7A0B\uFF1A\u63D0\u793A\u8BCD\u6587\u672C\u8282\u70B9\u3001\u751F\u6210\u914D\u7F6E\u8282\u70B9\u3001\u53C2\u8003\u8282\u70B9\u8FDE\u7EBF\uFF0C\u53EF\u7528\u4E8E\u6587\u6848\u3001\u751F\u56FE\u3001\u89C6\u9891\u6216\u97F3\u9891\u3002",
+  canvas_generate_text: "\u521B\u5EFA\u901A\u7528\u6587\u672C\u751F\u6210\u6D41\u7A0B\u5E76\u7ACB\u5373\u89E6\u53D1\u751F\u6210\u3002",
+  canvas_generate_image: "\u521B\u5EFA\u901A\u7528\u56FE\u7247\u751F\u6210\u6D41\u7A0B\u5E76\u7ACB\u5373\u89E6\u53D1\u751F\u6210\u3002",
+  canvas_generate_video: "\u521B\u5EFA\u901A\u7528\u89C6\u9891\u751F\u6210\u6D41\u7A0B\u5E76\u7ACB\u5373\u89E6\u53D1\u751F\u6210\u3002",
+  canvas_generate_audio: "\u521B\u5EFA\u901A\u7528\u97F3\u9891\u751F\u6210\u6D41\u7A0B\u5E76\u7ACB\u5373\u89E6\u53D1\u751F\u6210\u3002",
+  canvas_update_node: "\u66F4\u65B0\u8282\u70B9\u57FA\u7840\u5B57\u6BB5\u6216 metadata\u3002",
+  canvas_update_node_text: "\u66F4\u65B0\u6587\u672C\u8282\u70B9\u5185\u5BB9\u548C\u6807\u9898\u3002",
+  canvas_move_nodes: "\u79FB\u52A8\u4E00\u4E2A\u6216\u591A\u4E2A\u8282\u70B9\uFF0C\u652F\u6301\u7EDD\u5BF9\u5750\u6807\u6216 dx/dy \u504F\u79FB\u3002",
+  canvas_resize_node: "\u8C03\u6574\u8282\u70B9\u5C3A\u5BF8\u3002",
+  canvas_delete_nodes: "\u5220\u9664\u6307\u5B9A\u8282\u70B9\u53CA\u76F8\u5173\u8FDE\u7EBF\u3002",
+  canvas_connect_nodes: "\u6279\u91CF\u8FDE\u63A5\u8282\u70B9\u3002",
+  canvas_select_nodes: "\u8BBE\u7F6E\u5F53\u524D\u9009\u4E2D\u8282\u70B9\u3002",
+  canvas_set_viewport: "\u8C03\u6574\u753B\u5E03\u89C6\u53E3\u3002",
+  canvas_run_generation: "\u89E6\u53D1\u6307\u5B9A\u8282\u70B9\u751F\u6210\uFF0C\u901A\u5E38\u7528\u4E8E\u914D\u7F6E\u8282\u70B9\u6216\u6587\u672C/\u56FE\u7247/\u89C6\u9891/\u97F3\u9891\u8282\u70B9\u3002",
+  generation_get_status: "\u67E5\u8BE2\u5F53\u524D\u6D3B\u52A8\u7F51\u9875\u7684\u751F\u6210\u4EFB\u52A1\u72B6\u6001\u3002\u9ED8\u8BA4\u8FD4\u56DE\u753B\u5E03\u3001\u751F\u56FE\u5DE5\u4F5C\u53F0\u548C\u89C6\u9891\u5DE5\u4F5C\u53F0\u6700\u8FD1\u4EFB\u52A1\uFF1B\u53EF\u7528 scope \u8FC7\u6EE4\u6765\u6E90\uFF0C\u7528 taskId \u67E5\u8BE2\u5DE5\u4F5C\u53F0\u4EFB\u52A1\uFF0C\u7528 nodeIds \u67E5\u8BE2\u753B\u5E03\u8282\u70B9\u3002",
+  workbench_image_get_config: "\u8BFB\u53D6\u751F\u56FE\u5DE5\u4F5C\u53F0\u7684\u5F53\u524D\u53C2\u6570\u548C\u53EF\u9009\u9879\uFF08\u53EF\u7528\u6A21\u578B\u3001\u8D28\u91CF\u3001\u5206\u8FA8\u7387 1k/2k/4k/auto\u3001\u5BBD\u9AD8\u6BD4\u3001\u5F20\u6570\u8303\u56F4\uFF09\uFF0C\u5728\u8C03\u7528 workbench_image_generate \u524D\u5148\u4E86\u89E3\u53EF\u9009\u503C\u3002",
+  workbench_image_generate: "\u5728\u751F\u56FE\u5DE5\u4F5C\u53F0\u586B\u5165\u63D0\u793A\u8BCD\u5E76\u6309\u9700\u8BBE\u7F6E model\u3001quality\u3001size\uFF08\u5982 16:9 \u6216 2048x1152\uFF09\u3001count\uFF0Crun \u9ED8\u8BA4 true \u4F1A\u81EA\u52A8\u70B9\u51FB\u751F\u6210\u6309\u94AE\u3002\u4F1A\u81EA\u52A8\u8DF3\u8F6C\u5230\u751F\u56FE\u5DE5\u4F5C\u53F0\u3002\u751F\u6210\u4E3A\u5F02\u6B65\u8FC7\u7A0B\uFF0C\u63D0\u4EA4\u540E\u8FD4\u56DE taskId\uFF0C\u53EF\u7528 generation_get_status \u67E5\u8BE2\u72B6\u6001\u3002",
+  workbench_video_get_config: "\u8BFB\u53D6\u89C6\u9891\u521B\u4F5C\u53F0\u7684\u5F53\u524D\u53C2\u6570\u548C\u53EF\u9009\u9879\uFF08\u53EF\u7528\u6A21\u578B\u3001\u6E05\u6670\u5EA6 480/720/1080\u3001\u6BD4\u4F8B 1:1/3:4/4:3/16:9/9:16/21:9/auto\u3001\u65F6\u957F 4\u201330 \u79D2\u3001\u9996\u5C3E\u5E27\u6216\u5168\u80FD\u53C2\u8003\u6A21\u5F0F\u3001\u662F\u5426\u751F\u6210\u58F0\u97F3\u4E0E\u6C34\u5370\uFF09\u3002",
+  workbench_video_generate: "\u5728\u89C6\u9891\u521B\u4F5C\u53F0\u586B\u5165\u63D0\u793A\u8BCD\u5E76\u6309\u9700\u8BBE\u7F6E model\u3001size\uFF081:1\u30013:4\u30014:3\u300116:9\u30019:16\u300121:9\u3001auto \u6216 1280x720\uFF09\u3001seconds\uFF084\u201330\uFF09\u3001resolution\uFF08480/720/1080\uFF09\u3001generateAudio\u3001watermark\u3001mode\uFF08frames \u9996\u5C3E\u5E27 / reference \u5168\u80FD\u53C2\u8003\uFF09\uFF0Crun \u9ED8\u8BA4 true \u4F1A\u81EA\u52A8\u70B9\u51FB\u751F\u6210\u6309\u94AE\u3002\u4F1A\u81EA\u52A8\u8DF3\u8F6C\u5230\u89C6\u9891\u521B\u4F5C\u53F0\u3002\u751F\u6210\u4E3A\u5F02\u6B65\u8FC7\u7A0B\uFF0C\u63D0\u4EA4\u540E\u8FD4\u56DE taskId\uFF0C\u53EF\u7528 generation_get_status \u67E5\u8BE2\u72B6\u6001\u3002",
+  prompts_search: "\u641C\u7D22\u63D0\u793A\u8BCD\u5E93\uFF08\u7B2C\u4E09\u65B9\u63D0\u793A\u8BCD\u5408\u96C6\uFF09\uFF0C\u652F\u6301 keyword\u3001category\u3001tags \u8FC7\u6EE4\u548C page/pageSize \u5206\u9875\uFF0C\u8FD4\u56DE\u6807\u9898\u3001\u63D0\u793A\u8BCD\u3001\u5206\u7C7B\u3001\u6807\u7B7E\u3001\u5C01\u9762\u7B49\u3002",
+  assets_list: "\u5217\u51FA\u7528\u6237\u300C\u6211\u7684\u7D20\u6750\u300D\uFF0C\u652F\u6301 kind\uFF08text/image/video\uFF09\u8FC7\u6EE4\u3001keyword \u641C\u7D22\u548C page/pageSize \u5206\u9875\u3002\u4E3A\u63A7\u5236\u4F53\u79EF\u4E0D\u8FD4\u56DE\u56FE\u7247/\u89C6\u9891\u539F\u59CB data\uFF0C\u4EC5\u8FD4\u56DE\u5C01\u9762\u4E0E\u5143\u4FE1\u606F\u3002",
+  assets_add: "\u5411\u300C\u6211\u7684\u7D20\u6750\u300D\u65B0\u589E\u7D20\u6750\u3002kind=text \u65F6\u7528 content \u4F20\u6587\u672C\u5185\u5BB9\uFF1Bkind=image \u65F6\u7528 imageUrl \u4F20\u56FE\u7247\u5730\u5740\u6216 dataURL\u3002\u53EF\u9644\u5E26 title\u3001tags\u3001source\u3001note\u3002"
+};
+
+// ../canvas-agent/src/canvas/tools.ts
+function isToolName(name) {
+  return typeof name === "string" && toolNames.includes(name);
+}
+function parseToolInput(name, input) {
+  return toolInputSchemas[name].parse(input ?? {});
+}
+function compactCanvasState(state) {
+  if (!state) throw new Error("\u5F53\u524D\u6CA1\u6709\u5DF2\u8FDE\u63A5\u753B\u5E03");
+  return { ...state, nodes: (state.nodes || []).map(compactNode) };
+}
+function compactNode(node) {
+  const metadata = { ...node.metadata || {} };
+  if (typeof metadata.content === "string" && metadata.content.length > 240) metadata.content = `${metadata.content.slice(0, 120)}...`;
+  return { id: node.id, type: node.type, title: node.title, position: node.position, width: node.width, height: node.height, metadata };
+}
+function nextCanvasX(state) {
+  const nodes = state?.nodes || [];
+  return nodes.length ? Math.max(...nodes.map((node) => node.position.x + node.width)) + 80 : 0;
+}
+
+// ../canvas-agent/src/canvas/operations.ts
+function buildCanvasToolRequest(name, input, state) {
+  if (name === "canvas_apply_ops") return { name, input };
+  if (name === "canvas_create_node") {
+    const data = input;
+    return applyOps([{ type: "add_node", nodeType: data.nodeType, title: data.title, position: { x: data.x ?? nextCanvasX(state), y: data.y ?? 0 }, width: data.width, height: data.height, metadata: data.metadata }]);
+  }
+  if (name === "canvas_create_text_node") {
+    const data = input;
+    return applyOps([textNodeOp(data, data.x ?? nextCanvasX(state), data.y ?? 0)]);
+  }
+  if (name === "canvas_create_text_nodes") {
+    const data = input;
+    const x = Number(data.x ?? nextCanvasX(state));
+    const y = Number(data.y ?? 0);
+    const gap = Number(data.gap ?? 40);
+    return applyOps(data.items.map((item, index) => textNodeOp(item, item.x ?? (data.direction === "row" ? x + index * (340 + gap) : x), item.y ?? (data.direction === "row" ? y : y + index * (240 + gap)))));
+  }
+  if (name === "canvas_create_image_prompt_flow") return applyOps(generationFlowOps({ ...input, mode: "image" }, state));
+  if (name === "canvas_create_config_node") {
+    const x = Number(input.x ?? nextCanvasX(state));
+    const y = Number(input.y ?? 0);
+    const configId = `config-${crypto2.randomUUID()}`;
+    const mode = generationMode(input.mode);
+    const prompt = String(input.prompt || "");
+    return applyOps([configNodeOp(configId, input, x, y), ...input.autoRun ? [runGenerationOp(configId, mode, prompt)] : []]);
+  }
+  if (name === "canvas_create_generation_flow") return applyOps(generationFlowOps(input, state));
+  if (name === "canvas_generate_text" || name === "canvas_generate_image" || name === "canvas_generate_video" || name === "canvas_generate_audio") {
+    return applyOps(generationFlowOps({ ...input, mode: name.replace("canvas_generate_", ""), autoRun: true }, state));
+  }
+  if (name === "canvas_update_node") {
+    const data = input;
+    return applyOps([{ type: "update_node", id: data.id, patch: data.patch, metadata: data.metadata }]);
+  }
+  if (name === "canvas_update_node_text") {
+    const data = input;
+    return applyOps([{ type: "update_node", id: data.id, patch: { ...data.title ? { title: data.title } : {} }, metadata: { content: data.text, status: "success" } }]);
+  }
+  if (name === "canvas_move_nodes") {
+    const data = input;
+    return applyOps(data.items.map((item) => {
+      const current = findNode(state, item.id);
+      return { type: "update_node", id: item.id, patch: { position: { x: item.x ?? (current?.position.x || 0) + (item.dx || 0), y: item.y ?? (current?.position.y || 0) + (item.dy || 0) } } };
+    }));
+  }
+  if (name === "canvas_resize_node") {
+    const data = input;
+    return applyOps([{ type: "update_node", id: data.id, patch: { width: data.width, height: data.height }, metadata: data.freeResize === void 0 ? void 0 : { freeResize: data.freeResize } }]);
+  }
+  if (name === "canvas_delete_nodes") return applyOps([{ type: "delete_node", ids: input.ids }]);
+  if (name === "canvas_connect_nodes") {
+    const data = input;
+    return applyOps(data.connections.map((connection) => ({ type: "connect_nodes", ...connection })));
+  }
+  if (name === "canvas_select_nodes") return applyOps([{ type: "select_nodes", ids: input.ids }]);
+  if (name === "canvas_set_viewport") return applyOps([{ type: "set_viewport", viewport: input.viewport }]);
+  if (name === "canvas_run_generation") {
+    const data = input;
+    return applyOps([runGenerationOp(data.nodeId, generationMode(data.mode), data.prompt)]);
+  }
+  throw new Error(`\u672A\u77E5\u5DE5\u5177\uFF1A${name}`);
+}
+function fitAttachmentNodeSize(width, height) {
+  const scale = Math.min(1, 640 / width, 640 / height);
+  return { width: width * scale, height: height * scale };
+}
+function applyOps(ops) {
+  return { name: "canvas_apply_ops", input: { ops } };
+}
+function textNodeOp(input, x, y) {
+  return { type: "add_node", id: input.id, nodeType: "text", title: input.title, position: { x, y }, width: input.width, height: input.height, metadata: { content: input.text || "", status: "success", fontSize: 14 } };
+}
+function configNodeOp(id, input, x, y) {
+  const mode = generationMode(input.mode);
+  const prompt = String(input.prompt || "");
+  return {
+    type: "add_node",
+    id,
+    nodeType: "config",
+    title: String(input.title || generationTitle(mode)),
+    position: { x, y },
+    width: typeof input.width === "number" ? input.width : void 0,
+    height: typeof input.height === "number" ? input.height : void 0,
+    metadata: cleanRecord({
+      generationMode: mode,
+      composerContent: prompt,
+      prompt,
+      status: "idle",
+      model: input.model,
+      size: input.size,
+      quality: input.quality,
+      count: input.count,
+      seconds: input.seconds,
+      vquality: input.vquality,
+      generateAudio: input.generateAudio,
+      watermark: input.watermark,
+      videoMode: input.videoMode,
+      audioVoice: input.audioVoice,
+      audioFormat: input.audioFormat,
+      audioSpeed: input.audioSpeed,
+      audioInstructions: input.audioInstructions
+    })
+  };
+}
+function generationFlowOps(input, state) {
+  const mode = generationMode(input.mode);
+  const prompt = String(input.prompt || "");
+  const x = Number(input.x ?? nextCanvasX(state));
+  const y = Number(input.y ?? 0);
+  const textId = `text-${crypto2.randomUUID()}`;
+  const configId = `config-${crypto2.randomUUID()}`;
+  const referenceNodeIds = Array.isArray(input.referenceNodeIds) ? input.referenceNodeIds.filter((id) => typeof id === "string") : [];
+  const mentionedIds = [...prompt.matchAll(/@\[node:([\w-]+)\]/g)].map((match) => match[1]);
+  const reuseReferences = referenceNodeIds.length > 0 && mentionedIds.length > 0 && mentionedIds.every((id) => referenceNodeIds.includes(id)) && prompt.replace(/@\[node:[\w-]+\]/g, "").trim() === "";
+  const tokens = reuseReferences ? referenceNodeIds.map((id) => `@[node:${id}]`) : [`@[node:${textId}]`, ...referenceNodeIds.map((id) => `@[node:${id}]`)];
+  return [
+    ...reuseReferences ? [] : [textNodeOp({ id: textId, text: prompt, title: String(input.title || "\u63D0\u793A\u8BCD") }, x, y)],
+    configNodeOp(configId, { ...input, prompt: tokens.join("\n") }, x + 420, y),
+    ...reuseReferences ? [] : [{ type: "connect_nodes", fromNodeId: textId, toNodeId: configId }],
+    ...referenceNodeIds.map((fromNodeId) => ({ type: "connect_nodes", fromNodeId, toNodeId: configId })),
+    { type: "select_nodes", ids: [configId] },
+    ...input.autoRun ? [runGenerationOp(configId, mode, tokens.join("\n"))] : []
+  ];
+}
+function runGenerationOp(nodeId, mode, prompt) {
+  return { type: "run_generation", nodeId, mode, prompt };
+}
+function generationMode(value) {
+  return value === "text" || value === "video" || value === "audio" ? value : "image";
+}
+function generationTitle(mode) {
+  if (mode === "text") return "\u6587\u672C\u751F\u6210";
+  if (mode === "video") return "\u89C6\u9891\u751F\u6210";
+  if (mode === "audio") return "\u97F3\u9891\u751F\u6210";
+  return "\u56FE\u7247\u751F\u6210";
+}
+function findNode(state, id) {
+  return (state?.nodes || []).find((node) => node.id === id);
+}
+function cleanRecord(value) {
+  return Object.fromEntries(Object.entries(value).filter(([, item]) => item !== void 0 && item !== ""));
+}
+
+// ../canvas-agent/src/agent/ops-protocol.ts
+var CANONICAL_OP_TYPES = ["add_node", "update_node", "delete_node", "delete_connections", "connect_nodes", "set_viewport", "select_nodes", "run_generation"];
+var TOOL_ALIASES = {
+  add_text_node: "canvas_create_text_node",
+  add_text_nodes: "canvas_create_text_nodes",
+  create_text_node: "canvas_create_text_node",
+  create_text_nodes: "canvas_create_text_nodes",
+  create_config_node: "canvas_create_config_node",
+  create_image_prompt_flow: "canvas_create_image_prompt_flow",
+  create_generation_flow: "canvas_create_generation_flow",
+  generate_text: "canvas_generate_text",
+  generate_image: "canvas_generate_image",
+  generate_video: "canvas_generate_video",
+  generate_audio: "canvas_generate_audio",
+  update_text: "canvas_update_node_text",
+  update_node_text: "canvas_update_node_text",
+  move_nodes: "canvas_move_nodes",
+  resize_node: "canvas_resize_node",
+  delete_nodes: "canvas_delete_nodes"
+};
+var CANVAS_OPS_PROTOCOL = [
+  "",
+  "## \u753B\u5E03\u64CD\u4F5C\u8F93\u51FA\u534F\u8BAE\uFF08\u91CD\u8981\uFF09",
+  "\u4F60\u6CA1\u6709 MCP \u5DE5\u5177\uFF0C\u8BFB\u53D6\u753B\u5E03\u4FE1\u606F\u8BF7\u770B\u672C\u8F6E\u4EFB\u52A1\u91CC\u9644\u5E26\u7684\u753B\u5E03\u5FEB\u7167\uFF1B\u9700\u8981\u4FEE\u6539\u753B\u5E03\u65F6\uFF0C\u5728\u56DE\u7B54\u672B\u5C3E\u8FFD\u52A0\u4E00\u4E2A ```canvas-ops \u4EE3\u7801\u5757\uFF08JSON \u6570\u7EC4\uFF09\uFF0C\u753B\u5E03\u4F1A\u6309\u6570\u7EC4\u987A\u5E8F\u6267\u884C\u3002",
+  "\u6BCF\u4E2A\u5143\u7D20\u5FC5\u987B\u662F\u4E0B\u9762 8 \u79CD\u539F\u5B50\u64CD\u4F5C\u4E4B\u4E00\uFF08\u5B57\u6BB5\u5199\u9519\u4F1A\u88AB\u6574\u6279\u62D2\u7EDD\uFF0C\u753B\u5E03\u4E0D\u4F1A\u53D8\u52A8\uFF09\uFF1A",
+  '- {"type":"add_node","nodeType":"text|image|config|video|audio","id":"\u53EF\u9009","title":"\u53EF\u9009","position":{"x":0,"y":0},"width":320,"height":240,"metadata":{"content":"\u6587\u672C\u8282\u70B9\u6B63\u6587","prompt":"\u63D0\u793A\u8BCD","generationMode":"image"}}',
+  '- {"type":"update_node","id":"\u8282\u70B9id","patch":{"title":"\u65B0\u6807\u9898","position":{"x":0,"y":0}},"metadata":{"content":"\u65B0\u7684\u6587\u672C"}}',
+  '- {"type":"delete_node","id":"\u8282\u70B9id"}\uFF08\u6279\u91CF\u7528 "ids":["a","b"]\uFF09',
+  '- {"type":"delete_connections","id":"\u8FDE\u7EBFid"}\uFF08\u6279\u91CF\u7528 "ids":[...]\uFF0C\u5168\u90E8\u7528 "all":true\uFF09',
+  '- {"type":"connect_nodes","fromNodeId":"\u4E0A\u6E38id","toNodeId":"\u4E0B\u6E38id"}',
+  '- {"type":"set_viewport","viewport":{"x":0,"y":0,"k":1}}',
+  '- {"type":"select_nodes","ids":["\u8282\u70B9id"]}',
+  '- {"type":"run_generation","nodeId":"\u914D\u7F6E\u8282\u70B9id","mode":"text|image|video|audio","prompt":"\u53EF\u9009\uFF0C\u8986\u76D6\u8282\u70B9\u63D0\u793A\u8BCD"}',
+  "\u8BF4\u660E\uFF1A",
+  "1. nodeId \u53EA\u80FD\u6765\u81EA\u672C\u8F6E\u9644\u5E26\u7684\u753B\u5E03\u5FEB\u7167\uFF1B\u5FEB\u7167\u91CC\u6CA1\u6709\u7684 id \u4E0D\u8981\u51ED\u8BB0\u5FC6\u7F16\u3002",
+  "2. \u60F3\u300C\u65B0\u5EFA\u914D\u7F6E\u8282\u70B9\u5E76\u7ACB\u5373\u751F\u6210\u300D\u5C31\u6309\u987A\u5E8F\u7ED9 add_node(nodeType=config) + run_generation\uFF0C\u753B\u5E03\u4F1A\u5148\u5EFA\u8282\u70B9\u518D\u8DD1\u8BE5\u8282\u70B9\u3002",
+  "3. \u751F\u6210\u5B8C\u6210\u540E\u753B\u5E03\u4F1A\u81EA\u5DF1\u66F4\u65B0\u8282\u70B9\u72B6\u6001\uFF0C\u4F60\u4E0D\u9700\u8981\u518D\u8F93\u51FA run_generation \u7684\u7ED3\u679C\u3002",
+  "4. \u4E0D\u9700\u8981\u6539\u52A8\u753B\u5E03\u65F6\u4E0D\u8981\u8F93\u51FA\u8BE5\u4EE3\u7801\u5757\u3002"
+].join("\n");
+var CANVAS_TOOL_PROTOCOL = [
+  "",
+  "## \u753B\u5E03\u5DE5\u5177\u8C03\u7528\u534F\u8BAE\uFF08\u91CD\u8981\uFF09",
+  '\u4F60\u65E0\u6CD5\u76F4\u63A5\u8C03\u7528 MCP\uFF0C\u4F46\u53EF\u4EE5\u50CF\u8C03\u7528\u5DE5\u5177\u4E00\u6837\u64CD\u4F5C\u753B\u5E03\uFF1A\u5728\u56DE\u7B54\u91CC\u5199\u4E00\u4E2A ```canvas-tool \u4EE3\u7801\u5757\uFF0C\u5185\u5BB9\u662F JSON \u6570\u7EC4\uFF0C\u6BCF\u9879 {"name":"\u5DE5\u5177\u540D","input":{...}}\uFF1BCanvas Agent \u4F1A\u7ACB\u523B\u6267\u884C\uFF0C\u5E76\u628A\u7ED3\u679C\u4E0E\u6700\u65B0\u7684\u753B\u5E03\u5FEB\u7167\u4F5C\u4E3A\u4E0B\u4E00\u6761\u6D88\u606F\u56DE\u7ED9\u4F60\uFF0C\u4F60\u53EF\u4EE5\u636E\u6B64\u7EE7\u7EED\u3002',
+  "\u53EF\u7528\u5DE5\u5177\uFF08\u4E0E Codex \u5B8C\u5168\u76F8\u540C\u7684\u540D\u5B57\u4E0E\u53C2\u6570\uFF09\uFF1A",
+  "- canvas_get_state {}\uFF1A\u8BFB\u5F53\u524D\u753B\u5E03\u7684\u8282\u70B9/\u8FDE\u7EBF/\u9009\u533A/\u89C6\u53E3\uFF08\u5FEB\u7167\u53EF\u80FD\u8FC7\u671F\uFF0C\u9700\u8981\u51C6\u786E id \u6216\u786E\u8BA4\u7ED3\u679C\u65F6\u5148\u8C03\u5B83\uFF09\u3002",
+  "- canvas_get_selection {}\uFF1A\u8BFB\u9009\u533A\uFF1Bcanvas_export_snapshot {}\uFF1A\u5BFC\u51FA\u5B8C\u6574\u5FEB\u7167\u3002",
+  "- canvas_create_text_node {text,title?,x?,y?} / canvas_create_text_nodes {items:[{text,title?}],x?,y?,gap?,direction?}\uFF1A\u5EFA\u6587\u672C\u8282\u70B9\u3002",
+  "- canvas_create_generation_flow {prompt,mode?:text|image|video|audio,referenceNodeIds?,autoRun?,...\u751F\u6210\u53C2\u6570}\uFF1A\u4E00\u6B65\u5EFA\u300C\u63D0\u793A\u8BCD\u6587\u672C + \u914D\u7F6E\u8282\u70B9 + \u8FDE\u7EBF\u300D\u3002",
+  "- canvas_generate_text / canvas_generate_image / canvas_generate_video / canvas_generate_audio {prompt,referenceNodeIds?,...\u751F\u6210\u53C2\u6570}\uFF1A\u5EFA\u6D41\u7A0B\u5E76\u7ACB\u5373\u89E6\u53D1\u3002",
+  "- canvas_create_config_node {prompt?,mode?,autoRun?,...}\uFF1A\u53EA\u5EFA\u914D\u7F6E\u8282\u70B9\uFF1Bcanvas_run_generation {nodeId,mode?,prompt?}\uFF1A\u8DD1\u67D0\u914D\u7F6E\u8282\u70B9\u3002",
+  "- canvas_create_attachment_nodes {attachmentIds:[...],x?,y?,gap?,direction?}\uFF1A\u628A\u672C\u8F6E\u7528\u6237\u4E0A\u4F20\u7684\u56FE\u7247\u843D\u6210\u56FE\u7247\u8282\u70B9\uFF0C\u8FD4\u56DE\u8282\u70B9 id\uFF08\u53EF\u4F5C\u53C2\u8003\u56FE\uFF09\u3002",
+  "- canvas_update_node {id,patch?,metadata?} / canvas_update_node_text {id,text,title?} / canvas_move_nodes {items:[{id,x?,y?,dx?,dy?}]} / canvas_resize_node {id,width,height} / canvas_delete_nodes {ids:[...]}\u3002",
+  "- canvas_connect_nodes {connections:[{fromNodeId,toNodeId}]} / canvas_select_nodes {ids:[...]} / canvas_set_viewport {viewport:{x,y,k}}\u3002",
+  "- canvas_apply_ops {ops:[...]}\uFF1A\u6279\u91CF\u539F\u5B50\u64CD\u4F5C\uFF08add_node/update_node/delete_node/delete_connections/connect_nodes/set_viewport/select_nodes/run_generation\uFF09\u3002",
+  "- canvas_list_projects {keyword?,page?,pageSize?}\uFF1A\u5217\u753B\u5E03\uFF1Bsite_navigate {path}\uFF1A\u8DF3\u8F6C\u9875\u9762\u3002",
+  "- generation_get_status {scope?,taskId?,nodeIds?,limit?}\uFF1A\u67E5\u8BE2\u751F\u6210\u8FDB\u5EA6\uFF1Bprompts_search / assets_list / assets_add\uFF1A\u63D0\u793A\u8BCD\u5E93\u4E0E\u7D20\u6750\u5E93\u3002",
+  "\u89C4\u5219\uFF1A",
+  "1. \u5DE5\u5177\u5757\u53EA\u5199 JSON\uFF0C\u4E0D\u8981\u5199\u6CE8\u91CA\uFF1B\u4E00\u6B21\u53EF\u591A\u9879\uFF0C\u6309\u6570\u7EC4\u987A\u5E8F\u6267\u884C\u3002",
+  "2. \u9700\u8981\u7CBE\u786E\u5B9E\u65F6\u72B6\u6001\uFF08\u4F8B\u5982\u786E\u8BA4\u8282\u70B9 id\u3001\u770B\u751F\u6210\u662F\u5426\u5B8C\u6210\uFF09\u5C31\u8C03 canvas_get_state / generation_get_status\uFF0C\u4E0D\u8981\u51ED\u8BB0\u5FC6\u7F16 id\u3002",
+  "3. \u751F\u6210\u662F\u5F02\u6B65\u7684\uFF1A\u8C03\u7528\u540E\u53EA\u80FD\u8BF4\u300C\u5DF2\u63D0\u4EA4\u751F\u6210\u300D\uFF0C\u4E0D\u8981\u8BF4\u300C\u5DF2\u751F\u6210\u300D\u3002",
+  "4. \u5168\u90E8\u5B8C\u6210\u540E\u76F4\u63A5\u7ED9\u51FA\u6700\u7EC8\u56DE\u7B54\uFF0C\u4E0D\u8981\u518D\u8F93\u51FA\u5DE5\u5177\u5757\uFF1B\u6BCF\u8F6E\u6700\u591A\u56DE\u704C\u6709\u9650\u6B21\u6570\u3002",
+  "5. \u4E0D\u9700\u8981\u5DE5\u5177\u65F6\uFF0C\u7528\u666E\u901A\u6587\u5B57\u56DE\u7B54\u5373\u53EF\uFF08\u4E5F\u517C\u5BB9\u4E00\u6B21\u6027 ```canvas-ops \u6279\u91CF\u64CD\u4F5C\u5757\uFF0C\u4F46\u6CA1\u6709\u6267\u884C\u7ED3\u679C\u56DE\u4F20\uFF09\u3002",
+  "\u793A\u4F8B\u2014\u2014\u7528\u6237\u8BF4\u300C\u5728\u753B\u5E03\u4E0A\u52A0\u4E00\u4E2A\u5199 hello \u7684\u6587\u672C\u8282\u70B9\u300D\u65F6\uFF0C\u4F60\u7684\u56DE\u7B54\u5E94\u8BE5\u662F\uFF1A",
+  "```canvas-tool",
+  '[{"name":"canvas_create_text_node","input":{"text":"hello","title":"hello","x":400,"y":0}}]',
+  "```"
+].join("\n");
+function extractCanvasToolCalls(text2) {
+  const calls = [];
+  const clean = text2.replace(/```(?:json\s*)?canvas[-_]tool\s*([\s\S]*?)```/g, (_match, body) => {
+    let parsed;
+    try {
+      parsed = JSON.parse(body.trim());
+    } catch {
+      return _match;
+    }
+    const items = Array.isArray(parsed) ? parsed : [parsed];
+    for (const item of items) {
+      if (!item || typeof item !== "object") continue;
+      const record2 = item;
+      const name = String(record2.name || record2.tool || "").trim();
+      if (!name) continue;
+      const input = record2.input ?? record2.args ?? record2.arguments ?? {};
+      calls.push({ name, input: input && typeof input === "object" ? input : {} });
+    }
+    return "";
+  });
+  return { clean: clean.replace(/<next-suggestion>[\s\S]*?<\/next-suggestion>/gi, "").trim(), calls };
+}
+function aliasToolName(type) {
+  return TOOL_ALIASES[type];
+}
+function normalizeCanvasOps(items, state = null) {
+  const ops = [];
+  for (const item of Array.isArray(items) ? items : []) {
+    if (!item || typeof item !== "object") continue;
+    const record2 = item;
+    const type = String(record2.type || "");
+    if (CANONICAL_OP_TYPES.includes(type)) {
+      ops.push(record2);
+      continue;
+    }
+    const normalizedType = normalizeCanvasOpType(type);
+    if (typeof normalizedType === "string" && CANONICAL_OP_TYPES.includes(normalizedType)) {
+      ops.push({ ...record2, type: normalizedType });
+      continue;
+    }
+    const tool = aliasToolName(type);
+    if (!tool) {
+      throw new Error(`\u672A\u77E5\u753B\u5E03\u64CD\u4F5C\u7C7B\u578B\u300C${type || "(\u7A7A)"}\u300D\uFF0C\u53EF\u7528\uFF1A${CANONICAL_OP_TYPES.join(" / ")}`);
+    }
+    const { type: _ignored, ...input } = record2;
+    const request = buildCanvasToolRequest(tool, input, state);
+    const expanded = request.input.ops;
+    if (Array.isArray(expanded)) ops.push(...expanded);
+  }
+  return ops;
+}
+function canvasStateSection(state) {
+  if (!state) {
+    return ["", "## \u5F53\u524D\u753B\u5E03", "\u5F53\u524D\u6CA1\u6709\u5DF2\u8FDE\u63A5\u753B\u5E03\uFF08\u7528\u6237\u8FD8\u6CA1\u6253\u5F00\u753B\u5E03\u9875\u9762\uFF09\u3002\u53EA\u80FD\u56DE\u7B54\uFF0C\u4E0D\u8981\u8F93\u51FA canvas-ops \u4EE3\u7801\u5757\u3002"].join("\n");
+  }
+  const nodes = (state.nodes || []).slice(0, 80);
+  const connections = (state.connections || []).slice(0, 120);
+  const lines = nodes.map((node) => {
+    const prompt = typeof node.metadata?.prompt === "string" ? node.metadata.prompt : "";
+    const content = typeof node.metadata?.content === "string" ? node.metadata.content : "";
+    const status = typeof node.metadata?.status === "string" ? node.metadata.status : "";
+    const mode = typeof node.metadata?.generationMode === "string" ? node.metadata.generationMode : "";
+    const summary = (prompt || content).replace(/\s+/g, " ").slice(0, 120);
+    return `- ${node.id} | ${node.type}${mode ? `/${mode}` : ""} | ${node.title || "(\u65E0\u6807\u9898)"} | ${Math.round(node.position.x)},${Math.round(node.position.y)} ${Math.round(node.width)}x${Math.round(node.height)}${status ? ` | ${status}` : ""}${summary ? ` | ${summary}` : ""}`;
+  });
+  const body = [
+    "",
+    "## \u5F53\u524D\u753B\u5E03",
+    `\u753B\u5E03\uFF1A${state.title || "\u672A\u547D\u540D"}${state.projectId ? `\uFF08${state.projectId}\uFF09` : ""}\uFF1B\u8282\u70B9 ${state.nodes?.length || 0} \u4E2A\uFF0C\u8FDE\u7EBF ${state.connections?.length || 0} \u6761\u3002`,
+    nodes.length ? "\u8282\u70B9\u6E05\u5355\uFF08id | \u7C7B\u578B | \u6807\u9898 | \u4F4D\u7F6E \u5C3A\u5BF8 | \u72B6\u6001 | \u63D0\u793A\u8BCD/\u6B63\u6587\u6458\u8981\uFF09\uFF1A" : "\u753B\u5E03\u4E0A\u8FD8\u6CA1\u6709\u8282\u70B9\u3002",
+    ...lines,
+    nodes.length < (state.nodes?.length || 0) ? `\uFF08\u5176\u4F59 ${(state.nodes?.length || 0) - nodes.length} \u4E2A\u8282\u70B9\u5DF2\u7701\u7565\uFF09` : "",
+    connections.length ? `\u8FDE\u7EBF\uFF1A${connections.map((connection) => `${connection.fromNodeId}\u2192${connection.toNodeId}`).join("\uFF0C")}` : "",
+    "\u4EE5\u4E0A\u662F\u672C\u8F6E\u5F00\u59CB\u524D\u7684\u5FEB\u7167\uFF1B\u8981\u6539\u753B\u5E03\u5C31\u6309\u534F\u8BAE\u8F93\u51FA canvas-ops\uFF0CnodeId \u53EA\u80FD\u53D6\u81EA\u6E05\u5355\u91CC\u7684 id\u3002"
+  ].filter(Boolean);
+  return body.join("\n");
+}
+
+// ../canvas-agent/src/agent/galley.ts
+function galleyBin() {
+  return process.env.GALLEY_BIN || resolveCommand("galley");
+}
+var TIMEOUT_MS = Number(process.env.GALLEY_TURN_TIMEOUT_MS) || 15 * 60 * 1e3;
+var currentSessionId2 = "";
+var currentSessionModel = "";
+var interrupted = false;
+var currentSessionEffort = "";
+var MAX_UPSTREAM_RETRIES = 2;
+var UPSTREAM_ERROR_ANSWER = /^\s*!!!Error:/;
+function isUpstreamErrorAnswer(text2) {
+  return UPSTREAM_ERROR_ANSWER.test(text2);
+}
+function resetGalleySession() {
+  currentSessionId2 = "";
+  currentSessionModel = "";
+  currentSessionEffort = "";
+}
+var MAX_TOOL_ROUNDS = Math.max(1, Number(process.env.GALLEY_TOOL_ROUNDS) || 3);
+var TOOL_RESULT_LIMIT = 4e3;
+function truncateResult(value) {
+  let text2;
+  try {
+    text2 = typeof value === "string" ? value : JSON.stringify(value);
+  } catch {
+    text2 = String(value);
+  }
+  return text2.length > TOOL_RESULT_LIMIT ? `${text2.slice(0, TOOL_RESULT_LIMIT)}\u2026\uFF08\u5DF2\u622A\u65AD\uFF09` : text2;
+}
+async function runGalleyTurn({ prompt, emit, callTool, model, effort, canvasState = () => null }) {
+  if (!prompt.trim()) return;
+  const threadId = "galley";
+  const turnId = `galley-${Date.now()}`;
+  interrupted = false;
+  emit("agent_event", { agent: "galley", threadId, turnId, type: "turn.started" });
+  try {
+    let task = [
+      "## \u672C\u8F6E\u73AF\u5883\uFF08\u52A1\u5FC5\u5148\u8BFB\uFF09",
+      "\u4F60\u6CA1\u6709 MCP\u3001\u6CA1\u6709\u5185\u7F6E\u5DE5\u5177\u3001\u6CA1\u6709\u6587\u4EF6\u8BFB\u5199\u6743\u9650\uFF1B\u4F60\u552F\u4E00\u80FD\u64CD\u4F5C\u753B\u5E03\u7684\u65B9\u5F0F\u5C31\u662F\u8F93\u51FA canvas-tool \u4EE3\u7801\u5757\u3002\u7528\u6237\u5728\u7B49\u4F60\u6539\u753B\u5E03\u65F6\uFF0C\u4E0D\u8981\u53EA\u63CF\u8FF0\u8BA1\u5212\uFF0C\u76F4\u63A5\u8F93\u51FA\u5DE5\u5177\u5757\u3002",
+      CANVAS_TOOL_PROTOCOL,
+      CANVAS_OPS_PROTOCOL,
+      AGENT_PROMPT,
+      canvasStateSection(canvasState()),
+      "",
+      `\u7528\u6237\u8BF7\u6C42\uFF1A${prompt}`
+    ].filter(Boolean).join("\n");
+    let answer = "";
+    for (let round = 0; round <= MAX_TOOL_ROUNDS; round += 1) {
+      let text2 = "";
+      for (let attempt = 0; ; attempt += 1) {
+        const { sessionId, baseline } = await dispatch(task, model, effort, emit);
+        try {
+          text2 = await waitForAnswer(sessionId, baseline);
+          break;
+        } catch (error2) {
+          if (!(error2 instanceof UpstreamErrorAnswer)) throw error2;
+          resetGalleySession();
+          const detail = errorMessage(error2).replace(/^!!!Error:\s*/, "").slice(0, 300);
+          emit("agent_log", { text: `Galley \u4E0A\u6E38\u62D2\u7EDD\u672C\u8F6E\u8BF7\u6C42\uFF0C\u5DF2\u6362\u65B0\u4F1A\u8BDD\u91CD\u8BD5\uFF08\u7B2C ${attempt + 1} \u6B21\uFF09\uFF1A${detail}` });
+          if (attempt >= MAX_UPSTREAM_RETRIES) throw new Error(detail);
+          await new Promise((resolve) => setTimeout(resolve, 1200 * (attempt + 1)));
+        }
+      }
+      const toolBlock = extractCanvasToolCalls(text2);
+      const { clean, ops: rawOps } = extractOps(toolBlock.clean);
+      let answerText = clean;
+      if (rawOps.length) {
+        try {
+          const ops = normalizeCanvasOps(rawOps, canvasState());
+          await callTool("canvas_apply_ops", { ops });
+        } catch (error2) {
+          const reason = errorMessage(error2);
+          emit("agent_log", { text: `\u753B\u5E03\u64CD\u4F5C\u5931\u8D25\uFF1A${reason}` });
+          answerText = `${clean}
+
+\u753B\u5E03\u64CD\u4F5C\u672A\u6267\u884C\uFF1A${reason}`.trim();
+        }
+      }
+      answer = answerText || answer;
+      if (!toolBlock.calls.length) break;
+      if (round === MAX_TOOL_ROUNDS) {
+        answer = `${answer}
+
+\uFF08\u672C\u8F6E\u5DF2\u8FBE\u5230 ${MAX_TOOL_ROUNDS} \u8F6E\u5DE5\u5177\u8C03\u7528\u4E0A\u9650\uFF0C\u5269\u4E0B\u7684\u64CD\u4F5C\u6CA1\u6709\u6267\u884C\uFF1B\u5982\u679C\u9700\u8981\u7EE7\u7EED\uFF0C\u8BF7\u518D\u53D1\u4E00\u6B21\u3002\uFF09`.trim();
+        break;
+      }
+      const results = [];
+      for (const call of toolBlock.calls) {
+        if (interrupted) throw new Error("\u5DF2\u505C\u6B62\u672C\u8F6E Galley \u4EFB\u52A1");
+        emit("agent_log", { text: `\u753B\u5E03\u5DE5\u5177\uFF1A${call.name}` });
+        try {
+          results.push(`- ${call.name} \u6210\u529F\uFF1A${truncateResult(await callTool(call.name, call.input))}`);
+        } catch (error2) {
+          results.push(`- ${call.name} \u5931\u8D25\uFF1A${errorMessage(error2)}`);
+        }
+      }
+      task = [
+        "## \u5DE5\u5177\u6267\u884C\u7ED3\u679C",
+        ...results,
+        "",
+        canvasStateSection(canvasState()),
+        "",
+        "\u8BF7\u57FA\u4E8E\u4EE5\u4E0A\u771F\u5B9E\u7ED3\u679C\u7EE7\u7EED\u5B8C\u6210\u7528\u6237\u8BF7\u6C42\uFF1A\u8FD8\u9700\u8981\u64CD\u4F5C\u5C31\u518D\u8F93\u51FA canvas-tool \u4EE3\u7801\u5757\uFF0C\u5DF2\u7ECF\u5B8C\u6210\u5C31\u76F4\u63A5\u7ED9\u51FA\u6700\u7EC8\u56DE\u7B54\uFF08\u4E0D\u8981\u518D\u8F93\u51FA\u5DE5\u5177\u5757\uFF09\u3002"
+      ].join("\n");
+    }
+    emit("agent_event", {
+      agent: "galley",
+      threadId,
+      turnId,
+      type: "item.completed",
+      item: { id: `galley-${Date.now()}`, type: "agent_message", text: answer }
+    });
+    emit("agent_event", { agent: "galley", threadId, turnId, type: "turn.completed", status: "completed" });
+    emit("agent_done", { agent: "galley", code: 0 });
+  } catch (error2) {
+    const message = errorMessage(error2);
+    emit("agent_error", { message });
+    emit("agent_event", { agent: "galley", threadId, turnId, type: "turn.completed", status: "failed", error: { message } });
+    emit("agent_done", { agent: "galley", code: 1 });
+  }
+}
+async function dispatch(task, model, effort, emit) {
+  const wanted = model && model !== "default" ? model : "";
+  if (currentSessionId2 && currentSessionModel !== wanted) {
+    emit("agent_log", { text: `\u6A21\u578B\u5DF2\u5207\u6362\u4E3A ${wanted || "\u8DDF\u968F Galley"}\uFF0C\u65B0\u5EFA Galley \u4F1A\u8BDD` });
+    resetGalleySession();
+  }
+  if (currentSessionId2) {
+    const baseline = await lastTurnIndex(currentSessionId2);
+    try {
+      await applyEffort(currentSessionId2, effort, emit);
+      await runCli(["session", "send", currentSessionId2, task]);
+      emit("agent_log", { text: `Galley session: ${currentSessionId2}\uFF08\u7EED\u63A5\uFF09` });
+      return { sessionId: currentSessionId2, baseline };
+    } catch (error2) {
+      emit("agent_log", { text: `Galley \u7EED\u63A5\u5931\u8D25\uFF0C\u6539\u4E3A\u65B0\u4F1A\u8BDD\uFF1A${errorMessage(error2)}` });
+      currentSessionId2 = "";
+    }
+  }
+  const sessionId = await createSession(task, model);
+  currentSessionId2 = sessionId;
+  currentSessionModel = model && model !== "default" ? model : "";
+  emit("agent_log", { text: `Galley session: ${sessionId}` });
+  await applyEffort(sessionId, effort, emit, true);
+  return { sessionId, baseline: -1 };
+}
+async function applyEffort(sessionId, effort, emit, deferred = false) {
+  const level = isEffortLevel(effort) ? effort : void 0;
+  if (!level || level === currentSessionEffort) return;
+  try {
+    await runCli(["session", "send", sessionId, `/session.reasoning_effort=${level}`]);
+    currentSessionEffort = level;
+    emit("agent_log", { text: deferred ? `\u601D\u8003\u5F3A\u5EA6 ${level} \u5DF2\u767B\u8BB0\uFF0C\u4E0B\u4E00\u8F6E\u8D77\u751F\u6548` : `\u601D\u8003\u5F3A\u5EA6\u5DF2\u8BBE\u4E3A ${level}` });
+  } catch (error2) {
+    emit("agent_log", { text: `\u601D\u8003\u5F3A\u5EA6\u8BBE\u7F6E\u5931\u8D25\uFF08\u672C\u8F6E\u6309\u9ED8\u8BA4\u6863\u4F4D\uFF09\uFF1A${errorMessage(error2)}` });
+  }
+}
+async function interruptGalleyTurn() {
+  if (!currentSessionId2) return false;
+  interrupted = true;
+  try {
+    await runCli(["session", "stop", currentSessionId2]);
+    return true;
+  } catch {
+    return false;
+  }
+}
+async function listGalleyModels() {
+  const output = await runCli(["llm", "list"]);
+  const rows = output.split(/\r?\n/).map((line) => line.trim()).filter(Boolean).flatMap((line) => {
+    try {
+      return [JSON.parse(line)];
+    } catch {
+      return [];
+    }
+  });
+  const data = rows.map((row) => {
+    const name = String(row.displayName || row.name || "").trim();
+    if (!name) return null;
+    return {
+      id: String(row.key || name),
+      model: name,
+      displayName: name,
+      defaultReasoningEffort: defaultEffort(GALLEY_EFFORT_LEVELS),
+      // 0.28.4: 以前这里恒为空数组，画布只剩一个「中」可选；
+      // 现在按 GA 会话层真实接受的档位返回，用户可按模型挑强度。
+      supportedReasoningEfforts: effortOptions(GALLEY_EFFORT_LEVELS),
+      isDefault: Boolean(row.isCurrent)
+    };
+  }).filter(Boolean);
+  return {
+    data: [
+      { id: "default", model: "default", displayName: "\u8DDF\u968F Galley \u5F53\u524D\u6A21\u578B", defaultReasoningEffort: defaultEffort(GALLEY_EFFORT_LEVELS), supportedReasoningEfforts: effortOptions(GALLEY_EFFORT_LEVELS), isDefault: !rows.some((row) => row.isCurrent) },
+      ...data
+    ]
+  };
+}
+async function createSession(task, model) {
+  const args = ["session", "new", "--supervisor", "canvas-agent"];
+  if (model && model !== "default") args.push("--llm", model);
+  args.push(task);
+  const output = await runCli(args);
+  const line = output.split(/\r?\n/).filter(Boolean).pop() || "{}";
+  const payload = JSON.parse(line);
+  const id = payload.session?.id;
+  if (!id) throw new Error(payload.message || payload.error || "Galley \u4F1A\u8BDD\u521B\u5EFA\u5931\u8D25");
+  return id;
+}
+async function lastTurnIndex(sessionId) {
+  const messages = await showMessages(sessionId, 4);
+  return messages.reduce((max, item) => Math.max(max, Number(item.turnIndex) || 0), 0);
+}
+var UpstreamErrorAnswer = class extends Error {
+};
+var WAIT_SLICE_SECONDS = 12;
+async function waitForAnswer(sessionId, baseline) {
+  const deadline = Date.now() + TIMEOUT_MS;
+  while (Date.now() < deadline) {
+    if (interrupted) throw new Error("\u5DF2\u505C\u6B62\u672C\u8F6E Galley \u4EFB\u52A1");
+    const output = await runCli([
+      "session",
+      "wait",
+      sessionId,
+      "--until-idle",
+      "--after-turn",
+      String(baseline + 1),
+      "--timeout",
+      String(WAIT_SLICE_SECONDS),
+      "--poll",
+      "1",
+      "--tail",
+      "12"
+    ]);
+    const rows = output.split(/\r?\n/).filter(Boolean).flatMap((line) => {
+      try {
+        return [
+          JSON.parse(line)
+        ];
+      } catch {
+        return [];
+      }
+    });
+    const finalRow = rows.filter((row) => Array.isArray(row.messages)).pop();
+    const fresh = (finalRow?.messages || []).filter(
+      (item) => item.role === "agent" && (Number(item.turnIndex) || 0) >= baseline + 1
+    );
+    const broken = fresh.find((item) => isUpstreamErrorAnswer(String(item.content || item.finalAnswer || "")));
+    if (broken) {
+      await runCli(["session", "stop", sessionId]).catch(() => void 0);
+      throw new UpstreamErrorAnswer(String(broken.content || broken.finalAnswer || "").trim());
+    }
+    if (rows.some((row) => row.phase === "final" && row.status === "completed")) {
+      const last = fresh.pop();
+      const answer = String(last?.finalAnswer || last?.content || "").trim();
+      if (!answer) throw new Error("Galley \u4F1A\u8BDD\u5DF2\u7ED3\u675F\u4F46\u6CA1\u6709\u8FD4\u56DE\u5185\u5BB9");
+      return answer;
+    }
+  }
+  throw new Error("Galley \u4F1A\u8BDD\u8D85\u65F6\u672A\u8FD4\u56DE\u7ED3\u679C");
+}
+async function showMessages(sessionId, tail) {
+  const output = await runCli(["session", "show", sessionId, "--tail", String(tail)]);
+  return output.split(/\r?\n/).filter(Boolean).flatMap((line) => {
+    try {
+      return [JSON.parse(line)];
+    } catch {
+      return [];
+    }
+  });
+}
+function decodeOutput(buffer) {
+  if (!buffer.length) return "";
+  try {
+    return new TextDecoder("utf-8", { fatal: true }).decode(buffer);
+  } catch {
+    try {
+      return new TextDecoder("gbk").decode(buffer);
+    } catch {
+      return buffer.toString("latin1");
+    }
+  }
+}
+function friendlyCliError(detail) {
+  if (/不是内部或外部命令|is not recognized as an internal or external command/i.test(detail)) {
+    return "\u672A\u627E\u5230 Galley \u547D\u4EE4\u884C\u5DE5\u5177\uFF08galley.exe\uFF09\u3002\u8BF7\u5148\u6253\u5F00\u4E00\u6B21 Galley \u684C\u9762\u7248\uFF08\u9996\u6B21\u542F\u52A8\u4F1A\u767B\u8BB0 CLI \u4F4D\u7F6E\uFF09\uFF0C\u6216\u5728\u8BBE\u7F6E\u91CC\u91CD\u65B0\u8FDE\u63A5 Agent\u3002";
+  }
+  return detail;
+}
+function runCli(args) {
+  return new Promise((resolve, reject) => {
+    const bin = galleyBin();
+    if (!bin) {
+      reject(new Error("\u672A\u627E\u5230 Galley \u547D\u4EE4\u884C\u5DE5\u5177\uFF08galley.exe\uFF09\u3002\u8BF7\u5148\u6253\u5F00\u4E00\u6B21 Galley \u684C\u9762\u7248\uFF08\u9996\u6B21\u542F\u52A8\u4F1A\u767B\u8BB0 CLI \u4F4D\u7F6E\uFF09\uFF0C\u6216\u8BBE\u7F6E\u73AF\u5883\u53D8\u91CF GALLEY_BIN \u6307\u5411 galley.exe\u3002"));
+      return;
+    }
+    const useShell = process.platform === "win32" && /\.(cmd|bat)$/i.test(bin);
+    const child = spawn3(bin, args, { stdio: ["ignore", "pipe", "pipe"], shell: useShell, windowsHide: true });
+    const out = [];
+    const errOut = [];
+    child.stdout?.on("data", (chunk) => out.push(chunk));
+    child.stderr?.on("data", (chunk) => errOut.push(chunk));
+    child.on("error", (error2) => reject(new Error(`\u65E0\u6CD5\u542F\u52A8 Galley\uFF1A${error2.message}`)));
+    child.on("close", (code) => {
+      if (code === 0) {
+        resolve(decodeOutput(Buffer.concat(out)));
+        return;
+      }
+      reject(new Error(friendlyCliError(decodeOutput(Buffer.concat(errOut)).trim()) || `galley \u9000\u51FA\u7801 ${code}`));
+    });
+  });
+}
+function extractOps(text2) {
+  const ops = [];
+  const clean = text2.replace(/```(?:json\s*)?canvas[-_]ops\s*([\s\S]*?)```/g, (_match, body) => {
+    try {
+      const parsed = JSON.parse(body.trim());
+      if (Array.isArray(parsed)) ops.push(...parsed);
+      else if (parsed && typeof parsed === "object") ops.push(parsed);
+    } catch {
+    }
+    return "";
+  });
+  const withoutSuggestion = clean.replace(/<next-suggestion>[\s\S]*?<\/next-suggestion>/gi, "").trim();
+  return { clean: withoutSuggestion, ops };
+}
+
+// ../canvas-agent/src/agent/runtime-mcp.ts
+import { execFile } from "node:child_process";
+var CLAUDE_BIN2 = process.env.CLAUDE_BIN || resolveCommand("claude") || "claude";
+var ANSI = /\u001b\[[0-9;]*m/g;
+function runClaude(argv, timeoutMs = 3e4) {
+  return new Promise((resolve, reject) => {
+    execFile(CLAUDE_BIN2, argv, { timeout: timeoutMs, maxBuffer: 8 * 1024 * 1024, env: process.env }, (error2, stdout, stderr) => {
+      const text2 = `${stdout || ""}${stderr || ""}`.trim();
+      if (text2) return resolve(text2);
+      if (error2) return reject(error2);
+      resolve(text2);
+    });
+  });
+}
+function parseClaudeMcpList(text2) {
+  const servers = [];
+  for (const raw of text2.split(/\r?\n/)) {
+    const line = raw.replace(ANSI, "").trim();
+    const head = line.match(/^([^:]+):\s+(.+)$/);
+    if (!head) continue;
+    const name = head[1].trim();
+    const rest = head[2];
+    const mark = rest.match(/(✔|✓|✘|✗)\s*(.*)$/);
+    const ready = mark ? /^[✔✓]$/.test(mark[1]) : false;
+    const detail = (mark ? mark[2] : rest).replace(/^[—-]\s*/, "").trim();
+    servers.push({ name, status: ready ? "ready" : "failed", detail: detail || (ready ? "\u5DF2\u8FDE\u63A5" : "\u8FDE\u63A5\u5931\u8D25") });
+  }
+  return servers;
+}
+async function listClaudeMcpServers() {
+  const output = await runClaude(["mcp", "list"]);
+  return parseClaudeMcpList(output);
+}
+
+// ../canvas-agent/src/agent/codex.ts
+import fs7 from "node:fs/promises";
+import os4 from "node:os";
+import path8 from "node:path";
+
 // ../canvas-agent/src/utils/logger.ts
 var import_winston = __toESM(require_winston(), 1);
-import fs3 from "node:fs";
+import fs4 from "node:fs";
 import os3 from "node:os";
-import path3 from "node:path";
+import path4 from "node:path";
 import { inspect } from "node:util";
 
 // ../canvas-agent/src/utils/date.ts
@@ -57895,13 +57668,13 @@ function formatDateForFilename(date3 = /* @__PURE__ */ new Date()) {
 // ../canvas-agent/src/utils/logger.ts
 var Logger = class {
   enabled = process.argv.includes("--debug");
-  filePath = this.enabled ? path3.join(os3.homedir(), ".infinite-canvas", "logs", `canvas-agent-${formatDateForFilename()}.log`) : "";
+  filePath = this.enabled ? path4.join(os3.homedir(), ".infinite-canvas", "logs", `canvas-agent-${formatDateForFilename()}.log`) : "";
   logger;
   /** 普通模式输出 Info 以上日志，Debug 模式额外输出 Debug 并写入文件。 */
   constructor() {
     const line = import_winston.format.printf(({ level, message, timestamp, details }) => `${timestamp} ${level.toUpperCase()} ${message}${formatDetails(details)}`);
     const output = import_winston.format.combine(import_winston.format.timestamp({ format: "YYYY-MM-DD HH:mm:ss" }), line);
-    if (this.enabled) fs3.mkdirSync(path3.dirname(this.filePath), { recursive: true });
+    if (this.enabled) fs4.mkdirSync(path4.dirname(this.filePath), { recursive: true });
     this.logger = import_winston.default.createLogger({
       level: this.enabled ? "debug" : "info",
       transports: [
@@ -57950,17 +57723,16 @@ function sanitize(value, key = "", seen = /* @__PURE__ */ new WeakSet()) {
 var logger = new Logger();
 
 // ../canvas-agent/src/agent/codex-client.ts
-import { spawn as spawn3 } from "node:child_process";
+import { spawn as spawn4 } from "node:child_process";
 import { createRequire } from "node:module";
-import path5 from "node:path";
-import { fileURLToPath as fileURLToPath2 } from "node:url";
+import path6 from "node:path";
 
 // ../canvas-agent/src/agent/codex-event-history.ts
-import fs4 from "node:fs/promises";
-import path4 from "node:path";
+import fs5 from "node:fs/promises";
+import path5 from "node:path";
 var MAX_ITEMS = 5e3;
 var MAX_STRING_LENGTH = 1e5;
-var CODEX_EVENT_HISTORY_FILE = path4.join(CONFIG_DIR, "codex-event-history.json");
+var CODEX_EVENT_HISTORY_FILE = path5.join(CONFIG_DIR, "codex-event-history.json");
 var CodexEventHistory = class {
   constructor(file = CODEX_EVENT_HISTORY_FILE) {
     this.file = file;
@@ -58032,7 +57804,7 @@ var CodexEventHistory = class {
   async load() {
     if (this.data) return this.data;
     try {
-      const value = JSON.parse(await fs4.readFile(this.file, "utf8"));
+      const value = JSON.parse(await fs5.readFile(this.file, "utf8"));
       this.data = value.version === 1 && Array.isArray(value.items) && Array.isArray(value.turns) ? { version: 1, items: value.items.map(normalizeEntry), turns: value.turns.map(normalizeTurn) } : emptyHistory();
     } catch (error2) {
       if (error2.code !== "ENOENT" && !(error2 instanceof SyntaxError)) throw error2;
@@ -58041,13 +57813,13 @@ var CodexEventHistory = class {
     return this.data;
   }
   async save(data) {
-    await fs4.mkdir(path4.dirname(this.file), { recursive: true });
+    await fs5.mkdir(path5.dirname(this.file), { recursive: true });
     const temporaryFile = `${this.file}.${process.pid}.${Date.now()}.tmp`;
     try {
-      await fs4.writeFile(temporaryFile, JSON.stringify(data, null, 2));
-      await fs4.rename(temporaryFile, this.file);
+      await fs5.writeFile(temporaryFile, JSON.stringify(data, null, 2));
+      await fs5.rename(temporaryFile, this.file);
     } finally {
-      await fs4.unlink(temporaryFile).catch(() => void 0);
+      await fs5.unlink(temporaryFile).catch(() => void 0);
     }
   }
 };
@@ -58103,7 +57875,6 @@ function truncateValue(value) {
 }
 
 // ../canvas-agent/src/agent/codex-client.ts
-var canvasAgentMcp = canvasAgentMcpCommand();
 var require2 = createRequire(import.meta.url);
 var STREAM_UPDATE_INTERVAL_MS = 40;
 var supplementalItemTypes = /* @__PURE__ */ new Set(["agent_message", "reasoning", "plan", "mcp_tool_call", "command_execution", "file_change", "dynamic_tool_call", "collab_tool_call", "web_search", "image_view", "image_generation", "context_compaction"]);
@@ -58155,7 +57926,7 @@ var CodexAppClient = class _CodexAppClient {
     const bin = codexBin();
     logger.info("Starting Codex app-server", { executable: bin.endsWith(".js") || bin.endsWith(".mjs") || bin.endsWith(".cjs") ? process.execPath : bin, codex: bin });
     const isScript = /\.(c|m)?js$/.test(bin);
-    const child = isScript ? spawn3(process.execPath, [bin, "app-server", "--stdio"], { stdio: ["pipe", "pipe", "pipe"], windowsHide: true }) : spawn3(bin, ["app-server", "--stdio"], { stdio: ["pipe", "pipe", "pipe"], windowsHide: true, shell: process.platform === "win32" });
+    const child = isScript ? spawn4(process.execPath, [bin, "app-server", "--stdio"], { stdio: ["pipe", "pipe", "pipe"], windowsHide: true }) : spawn4(bin, ["app-server", "--stdio"], { stdio: ["pipe", "pipe", "pipe"], windowsHide: true, shell: process.platform === "win32" });
     const client = new _CodexAppClient(child, emit);
     let stopped = false;
     const stop = () => {
@@ -58264,7 +58035,7 @@ var CodexAppClient = class _CodexAppClient {
   /** 查询指定工作空间可发现的 Codex Skills。 */
   listSkills(cwd, forceReload = false) {
     if (!forceReload) return this.request("skills/list", { cwds: [cwd] });
-    const key = process.platform === "win32" ? path5.resolve(cwd).toLowerCase() : path5.resolve(cwd);
+    const key = process.platform === "win32" ? path6.resolve(cwd).toLowerCase() : path6.resolve(cwd);
     const current = this.skillReloads.get(key);
     if (current) return current;
     const reload = this.request("skills/list", { cwds: [cwd], forceReload: true });
@@ -58276,8 +58047,8 @@ var CodexAppClient = class _CodexAppClient {
     return reload;
   }
   /** 修改一个已发现 Skill 的启用状态。 */
-  setSkillEnabled(path10, enabled) {
-    return this.request("skills/config/write", { path: path10, enabled });
+  setSkillEnabled(path11, enabled) {
+    return this.request("skills/config/write", { path: path11, enabled });
   }
   /** 返回指定线程在当前进程中收到的最新任务计划。 */
   planUpdates(threadId) {
@@ -58813,14 +58584,8 @@ function itemCacheKey(scope) {
 function turnCacheKey(threadId, turnId) {
   return `${threadId}\0${turnId}`;
 }
-function canvasAgentMcpCommand() {
-  const current = process.env.CANVAS_AGENT_ENTRY || process.argv.find((arg) => /index\.(t|j)s$/.test(arg)) || "";
-  const entry = path5.resolve(current || fileURLToPath2(new URL("../index.js", import.meta.url)));
-  const tsx = path5.join(path5.dirname(entry), "..", "node_modules", "tsx", "dist", "cli.mjs");
-  const env = { ELECTRON_RUN_AS_NODE: "1", CANVAS_AGENT_ENTRY: entry };
-  return entry.endsWith(".ts") ? { command: process.execPath, args: [tsx, entry, "mcp"], env } : { command: process.execPath, args: [entry, "mcp"], env };
-}
 function codexConfig(permissionMode2) {
+  const canvasAgentMcp = canvasAgentMcpCommand();
   return { model_reasoning_summary: "auto", ...permissionMode2 === "automatic" ? { approvals_reviewer: "auto_review" } : {}, mcp_servers: { "infinite-canvas": { command: canvasAgentMcp.command, args: canvasAgentMcp.args, env: canvasAgentMcp.env, default_tools_approval_mode: "approve", startup_timeout_sec: 20, tool_timeout_sec: 90 } } };
 }
 function threadSettings(permissionMode2) {
@@ -58916,7 +58681,7 @@ function codexBin() {
   const override = process.env.CANVAS_AGENT_CODEX_BIN || "";
   if (override) return override;
   try {
-    return path5.join(path5.dirname(require2.resolve("@openai/codex/package.json")), "bin", "codex.js");
+    return path6.join(path6.dirname(require2.resolve("@openai/codex/package.json")), "bin", "codex.js");
   } catch {
     return "codex";
   }
@@ -59504,16 +59269,16 @@ function changeKind(value) {
   if (value === "delete") return "\u5220\u9664";
   return "\u4FEE\u6539";
 }
-function routeName(path10) {
-  if (path10 === "/") return "\u9996\u9875";
-  if (path10 === "/canvas") return "\u753B\u5E03\u9875\u9762";
-  if (path10.startsWith("/canvas/")) return "\u6307\u5B9A\u753B\u5E03";
-  if (path10.startsWith("/image")) return "\u751F\u56FE\u5DE5\u4F5C\u53F0";
-  if (path10.startsWith("/video")) return "\u89C6\u9891\u5DE5\u4F5C\u53F0";
-  if (path10.startsWith("/prompts")) return "\u63D0\u793A\u8BCD\u4E2D\u5FC3";
-  if (path10.startsWith("/assets")) return "\u6211\u7684\u7D20\u6750";
-  if (path10.startsWith("/config")) return "\u914D\u7F6E\u9875\u9762";
-  return path10;
+function routeName(path11) {
+  if (path11 === "/") return "\u9996\u9875";
+  if (path11 === "/canvas") return "\u753B\u5E03\u9875\u9762";
+  if (path11.startsWith("/canvas/")) return "\u6307\u5B9A\u753B\u5E03";
+  if (path11.startsWith("/image")) return "\u751F\u56FE\u5DE5\u4F5C\u53F0";
+  if (path11.startsWith("/video")) return "\u89C6\u9891\u5DE5\u4F5C\u53F0";
+  if (path11.startsWith("/prompts")) return "\u63D0\u793A\u8BCD\u4E2D\u5FC3";
+  if (path11.startsWith("/assets")) return "\u6211\u7684\u7D20\u6750";
+  if (path11.startsWith("/config")) return "\u914D\u7F6E\u9875\u9762";
+  return path11;
 }
 function toolName(name) {
   if (name === "imagegen" || name.endsWith("__imagegen")) return "\u751F\u6210\u56FE\u7247";
@@ -59559,15 +59324,15 @@ function toolName(name) {
 }
 
 // ../canvas-agent/src/agent/message-metadata.ts
-import crypto2 from "node:crypto";
-import fs5 from "node:fs/promises";
-import path6 from "node:path";
+import crypto3 from "node:crypto";
+import fs6 from "node:fs/promises";
+import path7 from "node:path";
 var STORAGE_VERSION = 1;
 var MAX_PREVIEW_LENGTH = 5e5;
 var MAX_TEXT_LENGTH = 2e4;
 var MANIFEST_FILE = "manifest.json";
 var MESSAGE_ASSET_PREFIX = "agent-asset:";
-var MESSAGE_METADATA_DIRECTORY = path6.join(CONFIG_DIR, "message-metadata");
+var MESSAGE_METADATA_DIRECTORY = path7.join(CONFIG_DIR, "message-metadata");
 var MessageMetadataStore = class {
   constructor(directory = MESSAGE_METADATA_DIRECTORY) {
     this.directory = directory;
@@ -59629,7 +59394,7 @@ var MessageMetadataStore = class {
       await Promise.all([
         removeFile(this.pendingFile(clientMessageId)),
         ...threadId ? [removeFile(this.threadFile(threadId, clientMessageId))] : [],
-        fs5.rm(this.assetDirectory(clientMessageId), { recursive: true, force: true })
+        fs6.rm(this.assetDirectory(clientMessageId), { recursive: true, force: true })
       ]);
     });
   }
@@ -59639,8 +59404,8 @@ var MessageMetadataStore = class {
       await this.ensureReady();
       const records = await readRecords(this.threadDirectory(threadId));
       await Promise.all([
-        fs5.rm(this.threadDirectory(threadId), { recursive: true, force: true }),
-        ...records.map((record2) => fs5.rm(this.assetDirectory(record2.clientMessageId), { recursive: true, force: true }))
+        fs6.rm(this.threadDirectory(threadId), { recursive: true, force: true }),
+        ...records.map((record2) => fs6.rm(this.assetDirectory(record2.clientMessageId), { recursive: true, force: true }))
       ]);
     });
   }
@@ -59649,7 +59414,7 @@ var MessageMetadataStore = class {
       await this.ensureReady();
       if (!/^[a-f0-9]{64}$/.test(messageKey) || !/^[a-f0-9]{64}\.(?:gif|jpe?g|png|webp)$/.test(assetFile)) return void 0;
       try {
-        return { data: await fs5.readFile(path6.join(this.directory, "assets", messageKey, assetFile)), contentType: assetContentType(assetFile) };
+        return { data: await fs6.readFile(path7.join(this.directory, "assets", messageKey, assetFile)), contentType: assetContentType(assetFile) };
       } catch (error2) {
         if (isMissing(error2)) return void 0;
         throw error2;
@@ -59666,7 +59431,7 @@ var MessageMetadataStore = class {
     return this.ready;
   }
   async initialize() {
-    const manifestFile = path6.join(this.directory, MANIFEST_FILE);
+    const manifestFile = path7.join(this.directory, MANIFEST_FILE);
     try {
       const manifest = await readJson(manifestFile);
       if (manifest.version !== STORAGE_VERSION) throw unsupportedVersion(manifest.version);
@@ -59678,35 +59443,35 @@ var MessageMetadataStore = class {
     await createStorage(this.directory);
   }
   pendingFile(clientMessageId) {
-    return path6.join(this.directory, "pending", `${storageKey(clientMessageId)}.json`);
+    return path7.join(this.directory, "pending", `${storageKey(clientMessageId)}.json`);
   }
   threadDirectory(threadId) {
-    return path6.join(this.directory, "threads", storageKey(threadId));
+    return path7.join(this.directory, "threads", storageKey(threadId));
   }
   threadFile(threadId, clientMessageId) {
-    return path6.join(this.threadDirectory(threadId), `${storageKey(clientMessageId)}.json`);
+    return path7.join(this.threadDirectory(threadId), `${storageKey(clientMessageId)}.json`);
   }
   assetDirectory(clientMessageId) {
-    return path6.join(this.directory, "assets", storageKey(clientMessageId));
+    return path7.join(this.directory, "assets", storageKey(clientMessageId));
   }
 };
 var messageMetadataStore = new MessageMetadataStore();
 async function createStorage(directory) {
   const temporaryDirectory = `${directory}.${process.pid}.${Date.now()}.tmp`;
   try {
-    await fs5.mkdir(path6.join(temporaryDirectory, "pending"), { recursive: true });
-    await fs5.mkdir(path6.join(temporaryDirectory, "threads"), { recursive: true });
-    await fs5.mkdir(path6.join(temporaryDirectory, "assets"), { recursive: true });
-    await writeJson(path6.join(temporaryDirectory, MANIFEST_FILE), { version: STORAGE_VERSION });
-    await fs5.rename(temporaryDirectory, directory);
+    await fs6.mkdir(path7.join(temporaryDirectory, "pending"), { recursive: true });
+    await fs6.mkdir(path7.join(temporaryDirectory, "threads"), { recursive: true });
+    await fs6.mkdir(path7.join(temporaryDirectory, "assets"), { recursive: true });
+    await writeJson(path7.join(temporaryDirectory, MANIFEST_FILE), { version: STORAGE_VERSION });
+    await fs6.rename(temporaryDirectory, directory);
   } finally {
-    await fs5.rm(temporaryDirectory, { recursive: true, force: true });
+    await fs6.rm(temporaryDirectory, { recursive: true, force: true });
   }
 }
 async function readRecords(directory) {
   let files;
   try {
-    files = (await fs5.readdir(directory, { withFileTypes: true })).filter((item) => item.isFile() && item.name.endsWith(".json")).map((item) => path6.join(directory, item.name));
+    files = (await fs6.readdir(directory, { withFileTypes: true })).filter((item) => item.isFile() && item.name.endsWith(".json")).map((item) => path7.join(directory, item.name));
   } catch (error2) {
     if (isMissing(error2)) return [];
     throw error2;
@@ -59803,7 +59568,7 @@ function text(value, limit) {
   return typeof value === "string" ? value.trim().slice(0, limit) : "";
 }
 function storageKey(value) {
-  return crypto2.createHash("sha256").update(value).digest("hex");
+  return crypto3.createHash("sha256").update(value).digest("hex");
 }
 async function persistMetadataPreviews(directory, clientMessageId, metadata) {
   const attachments = await Promise.all((metadata.attachments || []).map(async (item) => ({ ...item, url: await persistImagePreview(directory, clientMessageId, `attachment:${item.id}`, item.url) })));
@@ -59824,7 +59589,7 @@ async function persistImagePreview(directory, clientMessageId, key, value) {
   if (!extension) throw new Error(`Unsupported message preview type: ${match[1]}`);
   const messageKey = storageKey(clientMessageId);
   const assetFile = `${storageKey(key)}.${extension}`;
-  await writeFile(path6.join(directory, "assets", messageKey, assetFile), Buffer.from(match[2], "base64"));
+  await writeFile(path7.join(directory, "assets", messageKey, assetFile), Buffer.from(match[2], "base64"));
   return `${MESSAGE_ASSET_PREFIX}${messageKey}/${assetFile}`;
 }
 function imageExtension(contentType) {
@@ -59836,13 +59601,13 @@ function imageExtension(contentType) {
   return "";
 }
 function assetContentType(file) {
-  const extension = path6.extname(file).slice(1).toLowerCase();
+  const extension = path7.extname(file).slice(1).toLowerCase();
   if (extension === "jpg" || extension === "jpeg") return "image/jpeg";
   return `image/${extension}`;
 }
 async function readJson(file) {
   try {
-    return JSON.parse(await fs5.readFile(file, "utf8"));
+    return JSON.parse(await fs6.readFile(file, "utf8"));
   } catch (error2) {
     if (error2 instanceof SyntaxError) throw new Error(`Message metadata JSON is invalid: ${file}`);
     throw error2;
@@ -59852,23 +59617,23 @@ async function writeJson(file, value) {
   await writeFile(file, JSON.stringify(value));
 }
 async function writeFile(file, value) {
-  await fs5.mkdir(path6.dirname(file), { recursive: true });
-  const temporaryFile = `${file}.${process.pid}.${crypto2.randomUUID()}.tmp`;
+  await fs6.mkdir(path7.dirname(file), { recursive: true });
+  const temporaryFile = `${file}.${process.pid}.${crypto3.randomUUID()}.tmp`;
   try {
-    await fs5.writeFile(temporaryFile, value);
-    await fs5.rename(temporaryFile, file);
+    await fs6.writeFile(temporaryFile, value);
+    await fs6.rename(temporaryFile, file);
   } finally {
     await removeFile(temporaryFile);
   }
 }
 async function removeFile(file) {
-  await fs5.unlink(file).catch((error2) => {
+  await fs6.unlink(file).catch((error2) => {
     if (error2.code !== "ENOENT") throw error2;
   });
 }
 async function exists(file) {
   try {
-    await fs5.access(file);
+    await fs6.access(file);
     return true;
   } catch (error2) {
     if (isMissing(error2)) return false;
@@ -59973,7 +59738,7 @@ async function listCodexSkills(emit, cwd, forceReload = false) {
 async function resolveCodexSkill(emit, cwd, selector, requireEnabled = false) {
   const name = String(selector?.name || "");
   const requestedPath = String(selector?.path || "");
-  if (!name || !requestedPath || !path7.isAbsolute(requestedPath)) throw new CodexSkillLookupError("Skill \u9009\u62E9\u65E0\u6548", 400);
+  if (!name || !requestedPath || !path8.isAbsolute(requestedPath)) throw new CodexSkillLookupError("Skill \u9009\u62E9\u65E0\u6548", 400);
   const { skills } = await listCodexSkills(emit, cwd, true);
   const skill = skills.find((item) => item.name === name && samePath(item.path, requestedPath));
   if (!skill) throw new CodexSkillLookupError("\u627E\u4E0D\u5230\u6307\u5B9A Skill\uFF0C\u8BF7\u5237\u65B0\u5217\u8868\u540E\u91CD\u8BD5", 404);
@@ -60040,7 +59805,7 @@ async function runCodexTurnNow(prompt, lifecycleEmit, attachments, options2) {
     if (!(error2 instanceof CodexReportedError)) lifecycleEmit("agent_error", { message: errorMessage(error2) });
   } finally {
     options2.onFinish?.();
-    await Promise.all(files.map((file) => fs6.unlink(file).catch(() => void 0)));
+    await Promise.all(files.map((file) => fs7.unlink(file).catch(() => void 0)));
   }
 }
 async function ensureCodexThread(app, options2, emit) {
@@ -60273,7 +60038,7 @@ function threadInWorkspace(thread, cwd) {
   return Boolean(threadCwd && samePath(threadCwd, cwd));
 }
 function samePath(left, right) {
-  const normalize = (value) => process.platform === "win32" ? path7.resolve(value).toLowerCase() : path7.resolve(value);
+  const normalize = (value) => process.platform === "win32" ? path8.resolve(value).toLowerCase() : path8.resolve(value);
   return normalize(left) === normalize(right);
 }
 async function writeAttachmentFiles(attachments) {
@@ -60282,8 +60047,8 @@ async function writeAttachmentFiles(attachments) {
 async function writeAttachmentFile(item) {
   const [, meta = "", data = ""] = item.dataUrl?.match(/^data:([^;]+);base64,(.+)$/) || [];
   if (!data) throw new Error(`\u56FE\u7247\u9644\u4EF6\u65E0\u6548\uFF1A${item.name || "\u672A\u547D\u540D\u56FE\u7247"}`);
-  const file = path7.join(os4.tmpdir(), `infinite-canvas-${Date.now()}-${Math.random().toString(16).slice(2)}.${imageExt(meta || item.type)}`);
-  await fs6.writeFile(file, Buffer.from(data, "base64"));
+  const file = path8.join(os4.tmpdir(), `infinite-canvas-${Date.now()}-${Math.random().toString(16).slice(2)}.${imageExt(meta || item.type)}`);
+  await fs7.writeFile(file, Buffer.from(data, "base64"));
   return file;
 }
 function imageExt(type = "") {
@@ -60294,331 +60059,6 @@ function imageExt(type = "") {
 
 // ../canvas-agent/src/canvas/session.ts
 import crypto4 from "node:crypto";
-
-// ../canvas-agent/src/canvas/operations.ts
-import crypto3 from "node:crypto";
-
-// ../canvas-agent/src/canvas/schemas.ts
-var recordSchema = external_exports.record(external_exports.unknown());
-var positionSchema = external_exports.object({ x: external_exports.number(), y: external_exports.number() });
-var viewportSchema = external_exports.object({ x: external_exports.number(), y: external_exports.number(), k: external_exports.number() });
-var nodeTypeSchema = external_exports.enum(["image", "text", "config", "video", "audio"]);
-var generationModeSchema = external_exports.enum(["text", "image", "video", "audio"]);
-var toolNames = [
-  "site_navigate",
-  "canvas_list_projects",
-  "canvas_get_state",
-  "canvas_get_selection",
-  "canvas_export_snapshot",
-  "canvas_apply_ops",
-  "canvas_create_node",
-  "canvas_create_attachment_nodes",
-  "canvas_create_text_node",
-  "canvas_create_text_nodes",
-  "canvas_create_config_node",
-  "canvas_create_image_prompt_flow",
-  "canvas_create_generation_flow",
-  "canvas_generate_text",
-  "canvas_generate_image",
-  "canvas_generate_video",
-  "canvas_generate_audio",
-  "canvas_update_node",
-  "canvas_update_node_text",
-  "canvas_move_nodes",
-  "canvas_resize_node",
-  "canvas_delete_nodes",
-  "canvas_connect_nodes",
-  "canvas_select_nodes",
-  "canvas_set_viewport",
-  "canvas_run_generation",
-  "generation_get_status",
-  "workbench_image_get_config",
-  "workbench_image_generate",
-  "workbench_video_get_config",
-  "workbench_video_generate",
-  "prompts_search",
-  "assets_list",
-  "assets_add"
-];
-var canvasOpSchema = external_exports.discriminatedUnion("type", [
-  external_exports.object({ type: external_exports.literal("add_node"), nodeType: nodeTypeSchema.optional(), id: external_exports.string().optional(), title: external_exports.string().optional(), x: external_exports.number().optional(), y: external_exports.number().optional(), width: external_exports.number().optional(), height: external_exports.number().optional(), position: positionSchema.optional(), metadata: recordSchema.optional() }).passthrough(),
-  external_exports.object({ type: external_exports.literal("update_node"), id: external_exports.string(), patch: recordSchema.optional(), metadata: recordSchema.optional() }).passthrough(),
-  external_exports.object({ type: external_exports.literal("delete_node"), id: external_exports.string().optional(), ids: external_exports.array(external_exports.string()).optional() }).passthrough(),
-  external_exports.object({ type: external_exports.literal("delete_connections"), id: external_exports.string().optional(), ids: external_exports.array(external_exports.string()).optional(), all: external_exports.boolean().optional() }).passthrough(),
-  external_exports.object({ type: external_exports.literal("connect_nodes"), id: external_exports.string().optional(), fromNodeId: external_exports.string(), toNodeId: external_exports.string() }).passthrough(),
-  external_exports.object({ type: external_exports.literal("set_viewport"), viewport: viewportSchema }).passthrough(),
-  external_exports.object({ type: external_exports.literal("select_nodes"), ids: external_exports.array(external_exports.string()) }).passthrough(),
-  external_exports.object({ type: external_exports.literal("run_generation"), nodeId: external_exports.string(), mode: generationModeSchema.optional(), prompt: external_exports.string().optional() }).passthrough()
-]);
-var textNodeSchema = external_exports.object({
-  text: external_exports.string(),
-  title: external_exports.string().optional(),
-  x: external_exports.number().optional(),
-  y: external_exports.number().optional(),
-  width: external_exports.number().optional(),
-  height: external_exports.number().optional()
-});
-var generationOptionsSchema = external_exports.object({
-  model: external_exports.string().optional(),
-  size: external_exports.string().optional(),
-  quality: external_exports.string().optional(),
-  count: external_exports.number().optional(),
-  seconds: external_exports.string().optional(),
-  vquality: external_exports.string().optional(),
-  generateAudio: external_exports.string().optional(),
-  watermark: external_exports.string().optional(),
-  videoMode: external_exports.string().optional(),
-  audioVoice: external_exports.string().optional(),
-  audioFormat: external_exports.string().optional(),
-  audioSpeed: external_exports.string().optional(),
-  audioInstructions: external_exports.string().optional()
-});
-var generationFlowSchema = external_exports.object({
-  prompt: external_exports.string(),
-  title: external_exports.string().optional(),
-  x: external_exports.number().optional(),
-  y: external_exports.number().optional(),
-  referenceNodeIds: external_exports.array(external_exports.string()).optional()
-});
-var toolInputSchemas = {
-  site_navigate: external_exports.object({ path: external_exports.string() }),
-  canvas_list_projects: external_exports.object({ keyword: external_exports.string().optional(), page: external_exports.number().optional(), pageSize: external_exports.number().optional() }),
-  canvas_get_state: external_exports.object({}).passthrough(),
-  canvas_get_selection: external_exports.object({}).passthrough(),
-  canvas_export_snapshot: external_exports.object({}).passthrough(),
-  canvas_apply_ops: external_exports.object({ ops: external_exports.array(canvasOpSchema) }),
-  canvas_create_node: external_exports.object({ nodeType: nodeTypeSchema, title: external_exports.string().optional(), x: external_exports.number().optional(), y: external_exports.number().optional(), width: external_exports.number().optional(), height: external_exports.number().optional(), metadata: recordSchema.optional() }),
-  canvas_create_attachment_nodes: external_exports.object({ attachmentIds: external_exports.array(external_exports.string()).min(1), x: external_exports.number().optional(), y: external_exports.number().optional(), gap: external_exports.number().optional(), direction: external_exports.enum(["row", "column"]).optional() }),
-  canvas_create_text_node: external_exports.object({ text: external_exports.string().optional(), x: external_exports.number().optional(), y: external_exports.number().optional(), title: external_exports.string().optional(), width: external_exports.number().optional(), height: external_exports.number().optional() }),
-  canvas_create_text_nodes: external_exports.object({ items: external_exports.array(textNodeSchema).min(1), x: external_exports.number().optional(), y: external_exports.number().optional(), gap: external_exports.number().optional(), direction: external_exports.enum(["row", "column"]).optional() }),
-  canvas_create_config_node: external_exports.object({ prompt: external_exports.string().optional(), mode: generationModeSchema.optional(), title: external_exports.string().optional(), x: external_exports.number().optional(), y: external_exports.number().optional(), width: external_exports.number().optional(), height: external_exports.number().optional(), autoRun: external_exports.boolean().optional() }).merge(generationOptionsSchema),
-  canvas_create_image_prompt_flow: external_exports.object({ prompt: external_exports.string(), x: external_exports.number().optional(), y: external_exports.number().optional(), autoRun: external_exports.boolean().optional() }).merge(generationOptionsSchema),
-  canvas_create_generation_flow: generationFlowSchema.extend({ mode: generationModeSchema.optional(), autoRun: external_exports.boolean().optional() }).merge(generationOptionsSchema),
-  canvas_generate_text: generationFlowSchema.merge(generationOptionsSchema),
-  canvas_generate_image: generationFlowSchema.merge(generationOptionsSchema),
-  canvas_generate_video: generationFlowSchema.merge(generationOptionsSchema),
-  canvas_generate_audio: generationFlowSchema.merge(generationOptionsSchema),
-  canvas_update_node: external_exports.object({ id: external_exports.string(), patch: recordSchema.optional(), metadata: recordSchema.optional() }),
-  canvas_update_node_text: external_exports.object({ id: external_exports.string(), text: external_exports.string(), title: external_exports.string().optional() }),
-  canvas_move_nodes: external_exports.object({ items: external_exports.array(external_exports.object({ id: external_exports.string(), x: external_exports.number().optional(), y: external_exports.number().optional(), dx: external_exports.number().optional(), dy: external_exports.number().optional() })).min(1) }),
-  canvas_resize_node: external_exports.object({ id: external_exports.string(), width: external_exports.number(), height: external_exports.number(), freeResize: external_exports.boolean().optional() }),
-  canvas_delete_nodes: external_exports.object({ ids: external_exports.array(external_exports.string()).min(1) }),
-  canvas_connect_nodes: external_exports.object({ connections: external_exports.array(external_exports.object({ fromNodeId: external_exports.string(), toNodeId: external_exports.string() })).min(1) }),
-  canvas_select_nodes: external_exports.object({ ids: external_exports.array(external_exports.string()) }),
-  canvas_set_viewport: external_exports.object({ viewport: viewportSchema }),
-  canvas_run_generation: external_exports.object({ nodeId: external_exports.string(), mode: generationModeSchema.optional(), prompt: external_exports.string().optional() }),
-  generation_get_status: external_exports.object({ scope: external_exports.enum(["all", "canvas", "image", "video"]).optional(), taskId: external_exports.string().optional(), nodeIds: external_exports.array(external_exports.string()).optional(), limit: external_exports.number().optional() }),
-  workbench_image_get_config: external_exports.object({}).passthrough(),
-  workbench_image_generate: external_exports.object({ prompt: external_exports.string(), model: external_exports.string().optional(), quality: external_exports.string().optional(), size: external_exports.string().optional(), count: external_exports.number().optional(), run: external_exports.boolean().optional() }),
-  workbench_video_get_config: external_exports.object({}).passthrough(),
-  workbench_video_generate: external_exports.object({ prompt: external_exports.string(), model: external_exports.string().optional(), size: external_exports.string().optional(), seconds: external_exports.string().optional(), resolution: external_exports.string().optional(), generateAudio: external_exports.boolean().optional(), watermark: external_exports.boolean().optional(), mode: external_exports.enum(["frames", "reference"]).optional(), run: external_exports.boolean().optional() }),
-  prompts_search: external_exports.object({ keyword: external_exports.string().optional(), category: external_exports.string().optional(), tags: external_exports.array(external_exports.string()).optional(), page: external_exports.number().optional(), pageSize: external_exports.number().optional() }),
-  assets_list: external_exports.object({ kind: external_exports.enum(["all", "text", "image", "video"]).optional(), keyword: external_exports.string().optional(), page: external_exports.number().optional(), pageSize: external_exports.number().optional() }),
-  assets_add: external_exports.object({ kind: external_exports.enum(["text", "image"]), title: external_exports.string(), content: external_exports.string().optional(), imageUrl: external_exports.string().optional(), tags: external_exports.array(external_exports.string()).optional(), source: external_exports.string().optional(), note: external_exports.string().optional() })
-};
-var toolDescriptions = {
-  site_navigate: "\u8DF3\u8F6C\u7F51\u7AD9\u9875\u9762\u3002path \u53EF\u4E3A / (\u9996\u9875)\u3001/canvas (\u6211\u7684\u753B\u5E03)\u3001/canvas/:id (\u6307\u5B9A\u753B\u5E03)\u3001/image (\u751F\u56FE\u5DE5\u4F5C\u53F0)\u3001/video (\u89C6\u9891\u521B\u4F5C\u53F0)\u3001/prompts (\u63D0\u793A\u8BCD\u5E93)\u3001/assets (\u6211\u7684\u7D20\u6750)\u3001/config (\u914D\u7F6E)\u3002\u64CD\u4F5C\u753B\u5E03\u524D\u82E5\u4E0D\u5728\u753B\u5E03\u9875\uFF0C\u5148\u7528\u672C\u5DE5\u5177\u6253\u5F00\u753B\u5E03\u3002",
-  canvas_list_projects: "\u5217\u51FA\u7528\u6237\u5168\u90E8\u753B\u5E03\uFF08\u4EC5\u6807\u9898\u3001\u521B\u5EFA/\u66F4\u65B0\u65F6\u95F4\u3001\u8282\u70B9\u6570\u3001\u8FDE\u7EBF\u6570\uFF0C\u4E0D\u542B\u5B8C\u6574\u6570\u636E\uFF09\uFF0C\u652F\u6301 keyword \u641C\u7D22\u548C page/pageSize \u5206\u9875\u3002\u8FD4\u56DE\u7684 id \u53EF\u914D\u5408 site_navigate \u8DF3\u8F6C\u5230 /canvas/:id \u6253\u5F00\u5BF9\u5E94\u753B\u5E03\u3002",
-  canvas_get_state: "\u8BFB\u53D6\u5F53\u524D\u7F51\u9875\u753B\u5E03\u7684\u8282\u70B9\u3001\u8FDE\u7EBF\u3001\u9009\u533A\u548C\u89C6\u53E3\u3002",
-  canvas_get_selection: "\u8BFB\u53D6\u5F53\u524D\u7F51\u9875\u753B\u5E03\u9009\u4E2D\u7684\u8282\u70B9\u3002",
-  canvas_export_snapshot: "\u5BFC\u51FA\u5F53\u524D\u753B\u5E03\u5FEB\u7167\uFF0C\u7528\u4E8E\u7406\u89E3\u5E03\u5C40\u3002",
-  canvas_apply_ops: "\u6279\u91CF\u64CD\u4F5C\u5F53\u524D\u7F51\u9875\u753B\u5E03\u3002ops \u652F\u6301 add_node\u3001update_node\u3001delete_node\u3001delete_connections\u3001connect_nodes\u3001set_viewport\u3001select_nodes\u3001run_generation\u3002",
-  canvas_create_node: "\u521B\u5EFA\u4EFB\u610F\u7C7B\u578B\u8282\u70B9\uFF1Atext\u3001image\u3001config\u3001video\u3001audio\u3002\u9002\u5408\u521B\u5EFA\u5360\u4F4D\u56FE\u3001\u5A92\u4F53\u5360\u4F4D\u3001\u914D\u7F6E\u8282\u70B9\u6216\u81EA\u5B9A\u4E49 metadata \u8282\u70B9\u3002",
-  canvas_create_attachment_nodes: "\u628A\u5F53\u524D\u5BF9\u8BDD\u4E2D\u7528\u6237\u4E0A\u4F20\u7684\u56FE\u7247\u9644\u4EF6\u521B\u5EFA\u6210\u771F\u5B9E\u753B\u5E03\u56FE\u7247\u8282\u70B9\u3002attachmentIds \u4F7F\u7528\u672C\u8F6E\u9644\u4EF6\u6E05\u5355\u4E2D\u7684 ID\uFF1B\u8FD4\u56DE\u7684\u8282\u70B9 ID \u53EF\u4F20\u7ED9 canvas_create_generation_flow.referenceNodeIds \u4F5C\u4E3A\u751F\u6210\u53C2\u8003\u56FE\u3002",
-  canvas_create_text_node: "\u5728\u5F53\u524D\u753B\u5E03\u521B\u5EFA\u5355\u4E2A\u6587\u672C\u8282\u70B9\u3002",
-  canvas_create_text_nodes: "\u6279\u91CF\u521B\u5EFA\u6587\u672C\u8282\u70B9\uFF0C\u9002\u5408\u751F\u6210\u6807\u9898\u3001\u6BB5\u843D\u3001\u811A\u672C\u3001\u8BF4\u660E\u7B49\u5185\u5BB9\u5757\u3002",
-  canvas_create_config_node: "\u521B\u5EFA\u751F\u6210\u914D\u7F6E\u8282\u70B9\uFF0C\u53EF\u6307\u5B9A text/image/video/audio \u6A21\u5F0F\u548C\u751F\u6210\u53C2\u6570\uFF0C\u53EF\u9009\u62E9\u7ACB\u5373\u89E6\u53D1\u751F\u6210\u3002",
-  canvas_create_image_prompt_flow: "\u521B\u5EFA\u63D0\u793A\u8BCD\u6587\u672C\u8282\u70B9\u548C\u56FE\u7247\u751F\u6210\u914D\u7F6E\u8282\u70B9\uFF0C\u5E76\u81EA\u52A8\u8FDE\u7EBF\uFF0C\u53EF\u9009\u62E9\u7ACB\u5373\u89E6\u53D1\u751F\u56FE\u3002",
-  canvas_create_generation_flow: "\u521B\u5EFA\u901A\u7528\u751F\u6210\u6D41\u7A0B\uFF1A\u63D0\u793A\u8BCD\u6587\u672C\u8282\u70B9\u3001\u751F\u6210\u914D\u7F6E\u8282\u70B9\u3001\u53C2\u8003\u8282\u70B9\u8FDE\u7EBF\uFF0C\u53EF\u7528\u4E8E\u6587\u6848\u3001\u751F\u56FE\u3001\u89C6\u9891\u6216\u97F3\u9891\u3002",
-  canvas_generate_text: "\u521B\u5EFA\u901A\u7528\u6587\u672C\u751F\u6210\u6D41\u7A0B\u5E76\u7ACB\u5373\u89E6\u53D1\u751F\u6210\u3002",
-  canvas_generate_image: "\u521B\u5EFA\u901A\u7528\u56FE\u7247\u751F\u6210\u6D41\u7A0B\u5E76\u7ACB\u5373\u89E6\u53D1\u751F\u6210\u3002",
-  canvas_generate_video: "\u521B\u5EFA\u901A\u7528\u89C6\u9891\u751F\u6210\u6D41\u7A0B\u5E76\u7ACB\u5373\u89E6\u53D1\u751F\u6210\u3002",
-  canvas_generate_audio: "\u521B\u5EFA\u901A\u7528\u97F3\u9891\u751F\u6210\u6D41\u7A0B\u5E76\u7ACB\u5373\u89E6\u53D1\u751F\u6210\u3002",
-  canvas_update_node: "\u66F4\u65B0\u8282\u70B9\u57FA\u7840\u5B57\u6BB5\u6216 metadata\u3002",
-  canvas_update_node_text: "\u66F4\u65B0\u6587\u672C\u8282\u70B9\u5185\u5BB9\u548C\u6807\u9898\u3002",
-  canvas_move_nodes: "\u79FB\u52A8\u4E00\u4E2A\u6216\u591A\u4E2A\u8282\u70B9\uFF0C\u652F\u6301\u7EDD\u5BF9\u5750\u6807\u6216 dx/dy \u504F\u79FB\u3002",
-  canvas_resize_node: "\u8C03\u6574\u8282\u70B9\u5C3A\u5BF8\u3002",
-  canvas_delete_nodes: "\u5220\u9664\u6307\u5B9A\u8282\u70B9\u53CA\u76F8\u5173\u8FDE\u7EBF\u3002",
-  canvas_connect_nodes: "\u6279\u91CF\u8FDE\u63A5\u8282\u70B9\u3002",
-  canvas_select_nodes: "\u8BBE\u7F6E\u5F53\u524D\u9009\u4E2D\u8282\u70B9\u3002",
-  canvas_set_viewport: "\u8C03\u6574\u753B\u5E03\u89C6\u53E3\u3002",
-  canvas_run_generation: "\u89E6\u53D1\u6307\u5B9A\u8282\u70B9\u751F\u6210\uFF0C\u901A\u5E38\u7528\u4E8E\u914D\u7F6E\u8282\u70B9\u6216\u6587\u672C/\u56FE\u7247/\u89C6\u9891/\u97F3\u9891\u8282\u70B9\u3002",
-  generation_get_status: "\u67E5\u8BE2\u5F53\u524D\u6D3B\u52A8\u7F51\u9875\u7684\u751F\u6210\u4EFB\u52A1\u72B6\u6001\u3002\u9ED8\u8BA4\u8FD4\u56DE\u753B\u5E03\u3001\u751F\u56FE\u5DE5\u4F5C\u53F0\u548C\u89C6\u9891\u5DE5\u4F5C\u53F0\u6700\u8FD1\u4EFB\u52A1\uFF1B\u53EF\u7528 scope \u8FC7\u6EE4\u6765\u6E90\uFF0C\u7528 taskId \u67E5\u8BE2\u5DE5\u4F5C\u53F0\u4EFB\u52A1\uFF0C\u7528 nodeIds \u67E5\u8BE2\u753B\u5E03\u8282\u70B9\u3002",
-  workbench_image_get_config: "\u8BFB\u53D6\u751F\u56FE\u5DE5\u4F5C\u53F0\u7684\u5F53\u524D\u53C2\u6570\u548C\u53EF\u9009\u9879\uFF08\u53EF\u7528\u6A21\u578B\u3001\u8D28\u91CF\u3001\u5206\u8FA8\u7387 1k/2k/4k/auto\u3001\u5BBD\u9AD8\u6BD4\u3001\u5F20\u6570\u8303\u56F4\uFF09\uFF0C\u5728\u8C03\u7528 workbench_image_generate \u524D\u5148\u4E86\u89E3\u53EF\u9009\u503C\u3002",
-  workbench_image_generate: "\u5728\u751F\u56FE\u5DE5\u4F5C\u53F0\u586B\u5165\u63D0\u793A\u8BCD\u5E76\u6309\u9700\u8BBE\u7F6E model\u3001quality\u3001size\uFF08\u5982 16:9 \u6216 2048x1152\uFF09\u3001count\uFF0Crun \u9ED8\u8BA4 true \u4F1A\u81EA\u52A8\u70B9\u51FB\u751F\u6210\u6309\u94AE\u3002\u4F1A\u81EA\u52A8\u8DF3\u8F6C\u5230\u751F\u56FE\u5DE5\u4F5C\u53F0\u3002\u751F\u6210\u4E3A\u5F02\u6B65\u8FC7\u7A0B\uFF0C\u63D0\u4EA4\u540E\u8FD4\u56DE taskId\uFF0C\u53EF\u7528 generation_get_status \u67E5\u8BE2\u72B6\u6001\u3002",
-  workbench_video_get_config: "\u8BFB\u53D6\u89C6\u9891\u521B\u4F5C\u53F0\u7684\u5F53\u524D\u53C2\u6570\u548C\u53EF\u9009\u9879\uFF08\u53EF\u7528\u6A21\u578B\u3001\u6E05\u6670\u5EA6 480/720/1080\u3001\u6BD4\u4F8B 1:1/3:4/4:3/16:9/9:16/21:9/auto\u3001\u65F6\u957F 4\u201330 \u79D2\u3001\u9996\u5C3E\u5E27\u6216\u5168\u80FD\u53C2\u8003\u6A21\u5F0F\u3001\u662F\u5426\u751F\u6210\u58F0\u97F3\u4E0E\u6C34\u5370\uFF09\u3002",
-  workbench_video_generate: "\u5728\u89C6\u9891\u521B\u4F5C\u53F0\u586B\u5165\u63D0\u793A\u8BCD\u5E76\u6309\u9700\u8BBE\u7F6E model\u3001size\uFF081:1\u30013:4\u30014:3\u300116:9\u30019:16\u300121:9\u3001auto \u6216 1280x720\uFF09\u3001seconds\uFF084\u201330\uFF09\u3001resolution\uFF08480/720/1080\uFF09\u3001generateAudio\u3001watermark\u3001mode\uFF08frames \u9996\u5C3E\u5E27 / reference \u5168\u80FD\u53C2\u8003\uFF09\uFF0Crun \u9ED8\u8BA4 true \u4F1A\u81EA\u52A8\u70B9\u51FB\u751F\u6210\u6309\u94AE\u3002\u4F1A\u81EA\u52A8\u8DF3\u8F6C\u5230\u89C6\u9891\u521B\u4F5C\u53F0\u3002\u751F\u6210\u4E3A\u5F02\u6B65\u8FC7\u7A0B\uFF0C\u63D0\u4EA4\u540E\u8FD4\u56DE taskId\uFF0C\u53EF\u7528 generation_get_status \u67E5\u8BE2\u72B6\u6001\u3002",
-  prompts_search: "\u641C\u7D22\u63D0\u793A\u8BCD\u5E93\uFF08\u7B2C\u4E09\u65B9\u63D0\u793A\u8BCD\u5408\u96C6\uFF09\uFF0C\u652F\u6301 keyword\u3001category\u3001tags \u8FC7\u6EE4\u548C page/pageSize \u5206\u9875\uFF0C\u8FD4\u56DE\u6807\u9898\u3001\u63D0\u793A\u8BCD\u3001\u5206\u7C7B\u3001\u6807\u7B7E\u3001\u5C01\u9762\u7B49\u3002",
-  assets_list: "\u5217\u51FA\u7528\u6237\u300C\u6211\u7684\u7D20\u6750\u300D\uFF0C\u652F\u6301 kind\uFF08text/image/video\uFF09\u8FC7\u6EE4\u3001keyword \u641C\u7D22\u548C page/pageSize \u5206\u9875\u3002\u4E3A\u63A7\u5236\u4F53\u79EF\u4E0D\u8FD4\u56DE\u56FE\u7247/\u89C6\u9891\u539F\u59CB data\uFF0C\u4EC5\u8FD4\u56DE\u5C01\u9762\u4E0E\u5143\u4FE1\u606F\u3002",
-  assets_add: "\u5411\u300C\u6211\u7684\u7D20\u6750\u300D\u65B0\u589E\u7D20\u6750\u3002kind=text \u65F6\u7528 content \u4F20\u6587\u672C\u5185\u5BB9\uFF1Bkind=image \u65F6\u7528 imageUrl \u4F20\u56FE\u7247\u5730\u5740\u6216 dataURL\u3002\u53EF\u9644\u5E26 title\u3001tags\u3001source\u3001note\u3002"
-};
-
-// ../canvas-agent/src/canvas/tools.ts
-function isToolName(name) {
-  return typeof name === "string" && toolNames.includes(name);
-}
-function parseToolInput(name, input) {
-  return toolInputSchemas[name].parse(input ?? {});
-}
-function compactCanvasState(state) {
-  if (!state) throw new Error("\u5F53\u524D\u6CA1\u6709\u5DF2\u8FDE\u63A5\u753B\u5E03");
-  return { ...state, nodes: (state.nodes || []).map(compactNode) };
-}
-function compactNode(node) {
-  const metadata = { ...node.metadata || {} };
-  if (typeof metadata.content === "string" && metadata.content.length > 240) metadata.content = `${metadata.content.slice(0, 120)}...`;
-  return { id: node.id, type: node.type, title: node.title, position: node.position, width: node.width, height: node.height, metadata };
-}
-function nextCanvasX(state) {
-  const nodes = state?.nodes || [];
-  return nodes.length ? Math.max(...nodes.map((node) => node.position.x + node.width)) + 80 : 0;
-}
-
-// ../canvas-agent/src/canvas/operations.ts
-function buildCanvasToolRequest(name, input, state) {
-  if (name === "canvas_apply_ops") return { name, input };
-  if (name === "canvas_create_node") {
-    const data = input;
-    return applyOps([{ type: "add_node", nodeType: data.nodeType, title: data.title, position: { x: data.x ?? nextCanvasX(state), y: data.y ?? 0 }, width: data.width, height: data.height, metadata: data.metadata }]);
-  }
-  if (name === "canvas_create_text_node") {
-    const data = input;
-    return applyOps([textNodeOp(data, data.x ?? nextCanvasX(state), data.y ?? 0)]);
-  }
-  if (name === "canvas_create_text_nodes") {
-    const data = input;
-    const x = Number(data.x ?? nextCanvasX(state));
-    const y = Number(data.y ?? 0);
-    const gap = Number(data.gap ?? 40);
-    return applyOps(data.items.map((item, index) => textNodeOp(item, item.x ?? (data.direction === "row" ? x + index * (340 + gap) : x), item.y ?? (data.direction === "row" ? y : y + index * (240 + gap)))));
-  }
-  if (name === "canvas_create_image_prompt_flow") return applyOps(generationFlowOps({ ...input, mode: "image" }, state));
-  if (name === "canvas_create_config_node") {
-    const x = Number(input.x ?? nextCanvasX(state));
-    const y = Number(input.y ?? 0);
-    const configId = `config-${crypto3.randomUUID()}`;
-    const mode = generationMode(input.mode);
-    const prompt = String(input.prompt || "");
-    return applyOps([configNodeOp(configId, input, x, y), ...input.autoRun ? [runGenerationOp(configId, mode, prompt)] : []]);
-  }
-  if (name === "canvas_create_generation_flow") return applyOps(generationFlowOps(input, state));
-  if (name === "canvas_generate_text" || name === "canvas_generate_image" || name === "canvas_generate_video" || name === "canvas_generate_audio") {
-    return applyOps(generationFlowOps({ ...input, mode: name.replace("canvas_generate_", ""), autoRun: true }, state));
-  }
-  if (name === "canvas_update_node") {
-    const data = input;
-    return applyOps([{ type: "update_node", id: data.id, patch: data.patch, metadata: data.metadata }]);
-  }
-  if (name === "canvas_update_node_text") {
-    const data = input;
-    return applyOps([{ type: "update_node", id: data.id, patch: { ...data.title ? { title: data.title } : {} }, metadata: { content: data.text, status: "success" } }]);
-  }
-  if (name === "canvas_move_nodes") {
-    const data = input;
-    return applyOps(data.items.map((item) => {
-      const current = findNode(state, item.id);
-      return { type: "update_node", id: item.id, patch: { position: { x: item.x ?? (current?.position.x || 0) + (item.dx || 0), y: item.y ?? (current?.position.y || 0) + (item.dy || 0) } } };
-    }));
-  }
-  if (name === "canvas_resize_node") {
-    const data = input;
-    return applyOps([{ type: "update_node", id: data.id, patch: { width: data.width, height: data.height }, metadata: data.freeResize === void 0 ? void 0 : { freeResize: data.freeResize } }]);
-  }
-  if (name === "canvas_delete_nodes") return applyOps([{ type: "delete_node", ids: input.ids }]);
-  if (name === "canvas_connect_nodes") {
-    const data = input;
-    return applyOps(data.connections.map((connection) => ({ type: "connect_nodes", ...connection })));
-  }
-  if (name === "canvas_select_nodes") return applyOps([{ type: "select_nodes", ids: input.ids }]);
-  if (name === "canvas_set_viewport") return applyOps([{ type: "set_viewport", viewport: input.viewport }]);
-  if (name === "canvas_run_generation") {
-    const data = input;
-    return applyOps([runGenerationOp(data.nodeId, generationMode(data.mode), data.prompt)]);
-  }
-  throw new Error(`\u672A\u77E5\u5DE5\u5177\uFF1A${name}`);
-}
-function fitAttachmentNodeSize(width, height) {
-  const scale = Math.min(1, 640 / width, 640 / height);
-  return { width: width * scale, height: height * scale };
-}
-function applyOps(ops) {
-  return { name: "canvas_apply_ops", input: { ops } };
-}
-function textNodeOp(input, x, y) {
-  return { type: "add_node", id: input.id, nodeType: "text", title: input.title, position: { x, y }, width: input.width, height: input.height, metadata: { content: input.text || "", status: "success", fontSize: 14 } };
-}
-function configNodeOp(id, input, x, y) {
-  const mode = generationMode(input.mode);
-  const prompt = String(input.prompt || "");
-  return {
-    type: "add_node",
-    id,
-    nodeType: "config",
-    title: String(input.title || generationTitle(mode)),
-    position: { x, y },
-    width: typeof input.width === "number" ? input.width : void 0,
-    height: typeof input.height === "number" ? input.height : void 0,
-    metadata: cleanRecord({
-      generationMode: mode,
-      composerContent: prompt,
-      prompt,
-      status: "idle",
-      model: input.model,
-      size: input.size,
-      quality: input.quality,
-      count: input.count,
-      seconds: input.seconds,
-      vquality: input.vquality,
-      generateAudio: input.generateAudio,
-      watermark: input.watermark,
-      videoMode: input.videoMode,
-      audioVoice: input.audioVoice,
-      audioFormat: input.audioFormat,
-      audioSpeed: input.audioSpeed,
-      audioInstructions: input.audioInstructions
-    })
-  };
-}
-function generationFlowOps(input, state) {
-  const mode = generationMode(input.mode);
-  const prompt = String(input.prompt || "");
-  const x = Number(input.x ?? nextCanvasX(state));
-  const y = Number(input.y ?? 0);
-  const textId = `text-${crypto3.randomUUID()}`;
-  const configId = `config-${crypto3.randomUUID()}`;
-  const referenceNodeIds = Array.isArray(input.referenceNodeIds) ? input.referenceNodeIds.filter((id) => typeof id === "string") : [];
-  const mentionedIds = [...prompt.matchAll(/@\[node:([\w-]+)\]/g)].map((match) => match[1]);
-  const reuseReferences = referenceNodeIds.length > 0 && mentionedIds.length > 0 && mentionedIds.every((id) => referenceNodeIds.includes(id)) && prompt.replace(/@\[node:[\w-]+\]/g, "").trim() === "";
-  const tokens = reuseReferences ? referenceNodeIds.map((id) => `@[node:${id}]`) : [`@[node:${textId}]`, ...referenceNodeIds.map((id) => `@[node:${id}]`)];
-  return [
-    ...reuseReferences ? [] : [textNodeOp({ id: textId, text: prompt, title: String(input.title || "\u63D0\u793A\u8BCD") }, x, y)],
-    configNodeOp(configId, { ...input, prompt: tokens.join("\n") }, x + 420, y),
-    ...reuseReferences ? [] : [{ type: "connect_nodes", fromNodeId: textId, toNodeId: configId }],
-    ...referenceNodeIds.map((fromNodeId) => ({ type: "connect_nodes", fromNodeId, toNodeId: configId })),
-    { type: "select_nodes", ids: [configId] },
-    ...input.autoRun ? [runGenerationOp(configId, mode, tokens.join("\n"))] : []
-  ];
-}
-function runGenerationOp(nodeId, mode, prompt) {
-  return { type: "run_generation", nodeId, mode, prompt };
-}
-function generationMode(value) {
-  return value === "text" || value === "video" || value === "audio" ? value : "image";
-}
-function generationTitle(mode) {
-  if (mode === "text") return "\u6587\u672C\u751F\u6210";
-  if (mode === "video") return "\u89C6\u9891\u751F\u6210";
-  if (mode === "audio") return "\u97F3\u9891\u751F\u6210";
-  return "\u56FE\u7247\u751F\u6210";
-}
-function findNode(state, id) {
-  return (state?.nodes || []).find((node) => node.id === id);
-}
-function cleanRecord(value) {
-  return Object.fromEntries(Object.entries(value).filter(([, item]) => item !== void 0 && item !== ""));
-}
-
-// ../canvas-agent/src/canvas/session.ts
 var AGENT_PROTOCOL_VERSION = 6;
 var SITE_TOOLS = /* @__PURE__ */ new Set([
   "site_navigate",
@@ -60767,6 +60207,14 @@ var CanvasSession = class {
   /** 读取指定网页上报的画布，避免提炼时受最近焦点或其他标签页影响。 */
   canvasStateForClient(clientId) {
     return this.clients.has(clientId) ? this.canvasStates.get(clientId) || null : null;
+  }
+  /**
+   * 给没有 MCP 的运行时（Galley）用的画布快照：压缩后返回，没有连画布时返回 null 而不是抛错，
+   * 这样桥接轮次仍能正常回答，只是提示「当前没有已连接画布」。
+   */
+  canvasStateSummary() {
+    const state = this.canvasState;
+    return state ? compactCanvasState(state) : null;
   }
   /** 原子取得 Codex 写操作权限，避免多个网页并发切换或修改会话。 */
   beginCodexMutation() {
@@ -61146,10 +60594,10 @@ function isOlder(current, latest) {
 
 // ../canvas-agent/src/skills/store.ts
 var import_gray_matter = __toESM(require_gray_matter(), 1);
-var import_yaml = __toESM(require_dist7(), 1);
+var import_yaml = __toESM(require_dist3(), 1);
 import crypto5 from "node:crypto";
-import fs7 from "node:fs/promises";
-import path8 from "node:path";
+import fs8 from "node:fs/promises";
+import path9 from "node:path";
 var NAME_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 var MAX_NAME_LENGTH = 64;
 var MAX_DESCRIPTION_LENGTH = 1024;
@@ -61171,14 +60619,14 @@ var SkillStore = class {
   skillsPath;
   writeQueue = Promise.resolve();
   constructor(workspacePath) {
-    this.workspacePath = path8.resolve(workspacePath);
-    this.skillsPath = path8.join(this.workspacePath, ".agents", "skills");
+    this.workspacePath = path9.resolve(workspacePath);
+    this.skillsPath = path9.join(this.workspacePath, ".agents", "skills");
   }
   /** 判断 Codex 返回的绝对路径是否属于本 Store 的标准 Skill 入口。 */
   isManagedPath(filePath) {
-    if (!path8.isAbsolute(filePath)) return false;
-    const relative = path8.relative(this.skillsPath, path8.resolve(filePath));
-    const segments = relative.split(path8.sep);
+    if (!path9.isAbsolute(filePath)) return false;
+    const relative = path9.relative(this.skillsPath, path9.resolve(filePath));
+    const segments = relative.split(path9.sep);
     return segments.length === 2 && validName(segments[0]) && segments[1].toLowerCase() === "skill.md";
   }
   /** 读取一个可编辑 Skill 的正文与界面元数据。 */
@@ -61199,21 +60647,21 @@ var SkillStore = class {
       const instructions = skillInstructions(input?.instructions);
       const skillInterface = skillInterfaceValue(input?.interface, name);
       await this.ensureRoot();
-      const skillDir = path8.join(this.skillsPath, name);
+      const skillDir = path9.join(this.skillsPath, name);
       const existing = await lstatOptional(skillDir);
       if (existing) {
         if (existing.isSymbolicLink()) throw new SkillStoreError("Skill \u76EE\u5F55\u4E0D\u80FD\u662F\u7B26\u53F7\u94FE\u63A5\u6216\u76EE\u5F55\u8054\u63A5", 400);
         throw new SkillStoreError("\u540C\u540D Skill \u5DF2\u5B58\u5728", 409);
       }
-      await fs7.mkdir(skillDir);
+      await fs8.mkdir(skillDir);
       try {
-        const skillFile = path8.join(skillDir, "SKILL.md");
+        const skillFile = path9.join(skillDir, "SKILL.md");
         await writeFileAtomic(skillFile, serializeSkill({ name, description }, instructions));
-        const openAiFile = path8.join(skillDir, "agents", "openai.yaml");
+        const openAiFile = path9.join(skillDir, "agents", "openai.yaml");
         if (skillInterface) await this.writeOpenAi(openAiFile, {}, skillInterface);
         return await this.readDetail(name, skillFile, openAiFile);
       } catch (error2) {
-        await fs7.rm(skillDir, { recursive: true, force: true }).catch(() => void 0);
+        await fs8.rm(skillDir, { recursive: true, force: true }).catch(() => void 0);
         throw error2;
       }
     });
@@ -61256,10 +60704,10 @@ var SkillStore = class {
       const currentOpenAi = await readOpenAi(paths.openAiFile, name);
       assertRevision(expectedRevision, revision(currentSkill.raw, currentOpenAi.raw));
       await assertTreeHasNoLinks(paths.skillDir);
-      const realRoot = await fs7.realpath(this.skillsPath);
-      const realSkill = await fs7.realpath(paths.skillDir);
+      const realRoot = await fs8.realpath(this.skillsPath);
+      const realSkill = await fs8.realpath(paths.skillDir);
       if (!inside(realRoot, realSkill)) throw new SkillStoreError("Skill \u8DEF\u5F84\u4E0D\u5B89\u5168", 400);
-      await fs7.rm(realSkill, { recursive: true });
+      await fs8.rm(realSkill, { recursive: true });
     });
   }
   mutate(operation) {
@@ -61274,31 +60722,31 @@ var SkillStore = class {
     if (!workspace) throw new SkillStoreError("\u7AD9\u70B9\u5DE5\u4F5C\u7A7A\u95F4\u4E0D\u5B58\u5728", 409);
     if (workspace.isSymbolicLink()) throw new SkillStoreError("\u7AD9\u70B9\u5DE5\u4F5C\u7A7A\u95F4\u4E0D\u80FD\u662F\u7B26\u53F7\u94FE\u63A5\u6216\u76EE\u5F55\u8054\u63A5", 400);
     if (!workspace.isDirectory()) throw new SkillStoreError("\u7AD9\u70B9\u5DE5\u4F5C\u7A7A\u95F4\u4E0D\u662F\u76EE\u5F55", 409);
-    const agentsPath = path8.join(this.workspacePath, ".agents");
+    const agentsPath = path9.join(this.workspacePath, ".agents");
     await ensurePlainDirectory(agentsPath);
     await ensurePlainDirectory(this.skillsPath);
-    const realWorkspace = await fs7.realpath(this.workspacePath);
-    const realRoot = await fs7.realpath(this.skillsPath);
+    const realWorkspace = await fs8.realpath(this.workspacePath);
+    const realRoot = await fs8.realpath(this.skillsPath);
     if (!inside(realWorkspace, realRoot)) throw new SkillStoreError("Skill \u6839\u76EE\u5F55\u4E0D\u5B89\u5168", 400);
   }
   async safeExistingPaths(nameValue) {
     const name = skillName(nameValue);
     await this.assertExistingRoot();
-    const skillDir = path8.join(this.skillsPath, name);
+    const skillDir = path9.join(this.skillsPath, name);
     const directory = await lstatOptional(skillDir);
     if (!directory) throw new SkillStoreError("\u627E\u4E0D\u5230\u6307\u5B9A Skill", 404);
     if (directory.isSymbolicLink() || !directory.isDirectory()) throw new SkillStoreError("Skill \u76EE\u5F55\u4E0D\u5B89\u5168", 400);
-    const realRoot = await fs7.realpath(this.skillsPath);
-    const realSkill = await fs7.realpath(skillDir);
+    const realRoot = await fs8.realpath(this.skillsPath);
+    const realSkill = await fs8.realpath(skillDir);
     if (!inside(realRoot, realSkill)) throw new SkillStoreError("Skill \u8DEF\u5F84\u4E0D\u5B89\u5168", 400);
-    const skillFile = path8.join(skillDir, "SKILL.md");
+    const skillFile = path9.join(skillDir, "SKILL.md");
     const skillEntry = await lstatOptional(skillFile);
     if (!skillEntry) throw new SkillStoreError("Skill \u7F3A\u5C11 SKILL.md", 404);
     if (skillEntry.isSymbolicLink() || !skillEntry.isFile()) throw new SkillStoreError("SKILL.md \u8DEF\u5F84\u4E0D\u5B89\u5168", 400);
-    const agentsDir = path8.join(skillDir, "agents");
+    const agentsDir = path9.join(skillDir, "agents");
     const agentsEntry = await lstatOptional(agentsDir);
     if (agentsEntry && (agentsEntry.isSymbolicLink() || !agentsEntry.isDirectory())) throw new SkillStoreError("Skill agents \u76EE\u5F55\u4E0D\u5B89\u5168", 400);
-    const openAiFile = path8.join(agentsDir, "openai.yaml");
+    const openAiFile = path9.join(agentsDir, "openai.yaml");
     const openAiEntry = await lstatOptional(openAiFile);
     if (openAiEntry && (openAiEntry.isSymbolicLink() || !openAiEntry.isFile())) throw new SkillStoreError("openai.yaml \u8DEF\u5F84\u4E0D\u5B89\u5168", 400);
     return { skillDir, skillFile, openAiFile };
@@ -61308,13 +60756,13 @@ var SkillStore = class {
     if (!workspace) throw new SkillStoreError("\u627E\u4E0D\u5230\u6307\u5B9A Skill", 404);
     if (workspace.isSymbolicLink()) throw new SkillStoreError("\u7AD9\u70B9\u5DE5\u4F5C\u7A7A\u95F4\u4E0D\u80FD\u662F\u7B26\u53F7\u94FE\u63A5\u6216\u76EE\u5F55\u8054\u63A5", 400);
     if (!workspace.isDirectory()) throw new SkillStoreError("\u627E\u4E0D\u5230\u6307\u5B9A Skill", 404);
-    const agentsPath = path8.join(this.workspacePath, ".agents");
+    const agentsPath = path9.join(this.workspacePath, ".agents");
     const agents = await lstatOptional(agentsPath);
     const root = await lstatOptional(this.skillsPath);
     if (!agents || !root) throw new SkillStoreError("\u627E\u4E0D\u5230\u6307\u5B9A Skill", 404);
     if (agents.isSymbolicLink() || !agents.isDirectory() || root.isSymbolicLink() || !root.isDirectory()) throw new SkillStoreError("Skill \u8DEF\u5F84\u4E2D\u5B58\u5728\u7B26\u53F7\u94FE\u63A5\u6216\u76EE\u5F55\u8054\u63A5", 400);
-    const realWorkspace = await fs7.realpath(this.workspacePath);
-    const realRoot = await fs7.realpath(this.skillsPath);
+    const realWorkspace = await fs8.realpath(this.workspacePath);
+    const realRoot = await fs8.realpath(this.skillsPath);
     if (!inside(realWorkspace, realRoot)) throw new SkillStoreError("Skill \u6839\u76EE\u5F55\u4E0D\u5B89\u5168", 400);
   }
   async readDetail(name, skillFile, openAiFile) {
@@ -61331,7 +60779,7 @@ var SkillStore = class {
     };
   }
   async writeOpenAi(filePath, current, skillInterface) {
-    const agentsDir = path8.dirname(filePath);
+    const agentsDir = path9.dirname(filePath);
     const existing = recordValue2(current.interface);
     delete existing.display_name;
     delete existing.short_description;
@@ -61349,7 +60797,7 @@ var SkillStore = class {
       await ensurePlainDirectory(agentsDir);
       await writeFileAtomic(filePath, (0, import_yaml.stringify)(next, { defaultKeyType: "PLAIN", defaultStringType: "QUOTE_DOUBLE" }));
     } else {
-      await fs7.unlink(filePath).catch((error2) => {
+      await fs8.unlink(filePath).catch((error2) => {
         if (nodeErrorCode(error2) !== "ENOENT") throw error2;
       });
     }
@@ -61407,7 +60855,7 @@ function serializeSkill(frontmatter, instructions) {
 `, frontmatter);
 }
 async function readSkill(filePath, expectedName) {
-  const raw = await fs7.readFile(filePath, "utf8");
+  const raw = await fs8.readFile(filePath, "utf8");
   let parsed;
   try {
     parsed = (0, import_gray_matter.default)(raw);
@@ -61426,7 +60874,7 @@ async function readSkill(filePath, expectedName) {
 async function readOpenAi(filePath, expectedName) {
   const entry = await lstatOptional(filePath);
   if (!entry) return { raw: "", data: {} };
-  const raw = await fs7.readFile(filePath, "utf8");
+  const raw = await fs8.readFile(filePath, "utf8");
   let data;
   try {
     const parsed = (0, import_yaml.parse)(raw);
@@ -61446,10 +60894,10 @@ async function restoreSkillFiles(skillFile, skillRaw, openAiFile, openAiRaw) {
   try {
     await writeFileAtomic(skillFile, skillRaw);
     if (openAiRaw) {
-      await ensurePlainDirectory(path8.dirname(openAiFile));
+      await ensurePlainDirectory(path9.dirname(openAiFile));
       await writeFileAtomic(openAiFile, openAiRaw);
     } else {
-      await fs7.unlink(openAiFile).catch((error2) => {
+      await fs8.unlink(openAiFile).catch((error2) => {
         if (nodeErrorCode(error2) !== "ENOENT") throw error2;
       });
     }
@@ -61459,12 +60907,12 @@ async function restoreSkillFiles(skillFile, skillRaw, openAiFile, openAiRaw) {
   }
 }
 async function writeFileAtomic(filePath, content) {
-  const temporary = path8.join(path8.dirname(filePath), `.${path8.basename(filePath)}.${process.pid}.${crypto5.randomUUID()}.tmp`);
+  const temporary = path9.join(path9.dirname(filePath), `.${path9.basename(filePath)}.${process.pid}.${crypto5.randomUUID()}.tmp`);
   try {
-    await fs7.writeFile(temporary, content, { encoding: "utf8", flag: "wx" });
-    await fs7.rename(temporary, filePath);
+    await fs8.writeFile(temporary, content, { encoding: "utf8", flag: "wx" });
+    await fs8.rename(temporary, filePath);
   } finally {
-    await fs7.unlink(temporary).catch((error2) => {
+    await fs8.unlink(temporary).catch((error2) => {
       if (nodeErrorCode(error2) !== "ENOENT") throw error2;
     });
   }
@@ -61475,26 +60923,26 @@ function revision(skillRaw, openAiRaw) {
 async function ensurePlainDirectory(directory) {
   const entry = await lstatOptional(directory);
   if (!entry) {
-    await fs7.mkdir(directory);
+    await fs8.mkdir(directory);
     return;
   }
   if (entry.isSymbolicLink() || !entry.isDirectory()) throw new SkillStoreError("Skill \u8DEF\u5F84\u4E2D\u5B58\u5728\u7B26\u53F7\u94FE\u63A5\u6216\u76EE\u5F55\u8054\u63A5", 400);
 }
 async function assertTreeHasNoLinks(directory) {
-  for (const entry of await fs7.readdir(directory, { withFileTypes: true })) {
-    const entryPath = path8.join(directory, entry.name);
-    const metadata = await fs7.lstat(entryPath);
+  for (const entry of await fs8.readdir(directory, { withFileTypes: true })) {
+    const entryPath = path9.join(directory, entry.name);
+    const metadata = await fs8.lstat(entryPath);
     if (metadata.isSymbolicLink()) throw new SkillStoreError("Skill \u76EE\u5F55\u4E2D\u5B58\u5728\u7B26\u53F7\u94FE\u63A5\u6216\u76EE\u5F55\u8054\u63A5\uFF0C\u65E0\u6CD5\u5220\u9664", 400);
     if (metadata.isDirectory()) await assertTreeHasNoLinks(entryPath);
   }
 }
 function inside(parent, child) {
-  const relative = path8.relative(parent, child);
-  return Boolean(relative && !relative.startsWith(`..${path8.sep}`) && relative !== ".." && !path8.isAbsolute(relative));
+  const relative = path9.relative(parent, child);
+  return Boolean(relative && !relative.startsWith(`..${path9.sep}`) && relative !== ".." && !path9.isAbsolute(relative));
 }
 async function lstatOptional(filePath) {
   try {
-    return await fs7.lstat(filePath);
+    return await fs8.lstat(filePath);
   } catch (error2) {
     if (nodeErrorCode(error2) === "ENOENT") return void 0;
     throw error2;
@@ -61554,19 +61002,23 @@ function startHttpServer() {
   };
   let draftThreadStart = null;
   let skillDraftRunning = false;
-  const startBridgeTurn = (runtime, prompt, model, clientId, attachments = []) => {
+  const startBridgeTurn = (runtime, prompt, model, clientId, attachments = [], effort) => {
     const threadId = runtime;
     const turnPrompt = withAttachmentContext(prompt, attachments.flatMap((item) => item.id ? [{ id: String(item.id), name: String(item.name || "image") }] : []));
     session.bindClient(clientId);
+    if (attachments.length) session.setTurnAttachments(clientId, attachments);
     session.activateConversation(threadId, clientId || void 0);
     session.markConversationRunning(threadId);
     const bridgeEmit = (type, payload) => {
       emit(type, payload);
       const value = payload && typeof payload === "object" && !Array.isArray(payload) ? payload : {};
-      if (type === "agent_done" || type === "agent_event" && value.type === "turn.completed") session.finishConversationRun(threadId);
+      if (type === "agent_done" || type === "agent_event" && value.type === "turn.completed") {
+        if (type === "agent_done") session.clearTurnAttachments(clientId);
+        session.finishConversationRun(threadId);
+      }
     };
-    if (runtime === "claude") runClaudeTurn({ prompt: turnPrompt, emit: bridgeEmit, model });
-    else void runGalleyTurn({ prompt: turnPrompt, emit: bridgeEmit, model, callTool: (name, input) => session.callTool(name, input) });
+    if (runtime === "claude") runClaudeTurn({ prompt: turnPrompt, emit: bridgeEmit, model, effort });
+    else void runGalleyTurn({ prompt: turnPrompt, emit: bridgeEmit, model, effort, canvasState: () => session.canvasStateSummary(), callTool: (name, input) => session.callTool(name, input) });
     return threadId;
   };
   const prepareDraftThread = (clientId, permission) => {
@@ -61669,18 +61121,18 @@ function startHttpServer() {
   }));
   app.post("/agent/local-file/reveal", route(async (req, res) => {
     const filePath = String(req.body?.path || "");
-    if (!path9.isAbsolute(filePath)) return res.status(400).json({ ok: false, error: "\u6587\u4EF6\u8DEF\u5F84\u5FC5\u987B\u662F\u7EDD\u5BF9\u8DEF\u5F84" });
+    if (!path10.isAbsolute(filePath)) return res.status(400).json({ ok: false, error: "\u6587\u4EF6\u8DEF\u5F84\u5FC5\u987B\u662F\u7EDD\u5BF9\u8DEF\u5F84" });
     const file = await stat(filePath);
     await revealLocalFile(filePath, file.isDirectory());
     res.json({ ok: true });
   }));
   app.post("/agent/local-image", route(async (req, res) => {
     const filePath = String(req.body?.path || "");
-    if (!path9.isAbsolute(filePath) || !/\.(?:avif|gif|jpe?g|png|webp)$/i.test(filePath)) return res.status(400).json({ ok: false, error: "\u56FE\u7247\u8DEF\u5F84\u65E0\u6548" });
+    if (!path10.isAbsolute(filePath) || !/\.(?:avif|gif|jpe?g|png|webp)$/i.test(filePath)) return res.status(400).json({ ok: false, error: "\u56FE\u7247\u8DEF\u5F84\u65E0\u6548" });
     const file = await stat(filePath);
     if (!file.isFile()) return res.status(400).json({ ok: false, error: "\u56FE\u7247\u6587\u4EF6\u65E0\u6548" });
     res.setHeader("Cache-Control", "no-store");
-    res.type(path9.extname(filePath)).send(await readFile(filePath));
+    res.type(path10.extname(filePath)).send(await readFile(filePath));
   }));
   app.post("/api/tools", route(async (req, res) => res.json({ ok: true, result: await session.callTool(req.body?.name, req.body?.input || {}) })));
   app.get("/agent/codex/workspace", (_req, res) => {
@@ -61714,10 +61166,11 @@ function startHttpServer() {
         return res.json({ ok: true, runtime, ...await listGalleyModels() });
       } catch (error2) {
         logger.warn("Failed to list Galley models", { error: error2 });
-        return res.json({ ok: true, runtime, data: [{ id: "default", model: "default", displayName: "\u8DDF\u968F Galley \u5F53\u524D\u6A21\u578B", defaultReasoningEffort: "medium", supportedReasoningEfforts: [], isDefault: true }], error: errorMessage(error2) });
+        return res.json({ ok: true, runtime, data: [{ id: "default", model: "default", displayName: "\u8DDF\u968F Galley \u5F53\u524D\u6A21\u578B", defaultReasoningEffort: defaultEffort(GALLEY_EFFORT_LEVELS), supportedReasoningEfforts: effortOptions(GALLEY_EFFORT_LEVELS), isDefault: true }], error: errorMessage(error2) });
       }
     }
-    res.json({ ok: true, runtime, data: runtime === "claude" ? CLAUDE_MODELS : [] });
+    if (runtime === "claude") return res.json({ ok: true, runtime, data: await claudeModels() });
+    res.json({ ok: true, runtime, data: [] });
   }));
   app.get("/agent/skills", route(async (req, res) => {
     const runtime = config2.runtime || "";
@@ -61888,7 +61341,7 @@ function startHttpServer() {
     if (runtime === "claude" || runtime === "galley") {
       const messageId2 = String(req.body?.messageId || Date.now());
       await messageMetadataStore.recordPending(messageId2, req.body?.messageMetadata);
-      const threadId2 = startBridgeTurn(runtime, prompt, String(req.body?.model || "") || void 0, clientId, attachments);
+      const threadId2 = startBridgeTurn(runtime, prompt, String(req.body?.model || "") || void 0, clientId, attachments, reasoningEffort(req.body?.effort));
       return res.json({ ok: true, threadId: threadId2, runtime });
     }
     const requestedThreadId = String(req.body?.threadId || "");
@@ -62036,18 +61489,24 @@ function startHttpServer() {
     config2.runtime = runtime || void 0;
     saveConfig(config2);
     const next = config2.runtime || "";
-    if (next !== previous && bridgeRuntime(next)) {
+    if (next !== previous) {
       resetClaudeSession();
       resetGalleySession();
       session.beginConversation();
-      setActiveThread(next, { runtimeSwitched: true }, true);
+      if (bridgeRuntime(next)) {
+        setActiveThread(next, { runtimeSwitched: true }, true);
+        session.activateConversation(next);
+      } else {
+        setActiveThread("", { runtimeSwitched: true, emptyThread: true, draftThread: true }, true);
+        void prepareDraftThread("", "request").catch((error2) => logger.warn("Failed to prepare codex thread after runtime switch", { error: error2 }));
+      }
     }
     if (next !== previous) emit("agent_bootstrap", { type: "runtime.changed", runtime: next, previous });
     res.json({ ok: true, runtime: next });
   });
   app.post("/agent/galley/turn", route(async (req, res) => {
     if (session.codexBusy) return res.status(409).json({ ok: false, error: "Agent \u6B63\u5728\u8FD0\u884C\uFF0C\u8BF7\u7A0D\u540E\u91CD\u8BD5" });
-    await runGalleyTurn({ prompt: String(req.body?.prompt || ""), emit, callTool: (name, input) => session.callTool(name, input) });
+    await runGalleyTurn({ prompt: String(req.body?.prompt || ""), emit, model: String(req.body?.model || "") || void 0, effort: reasoningEffort(req.body?.effort), canvasState: () => session.canvasStateSummary(), callTool: (name, input) => session.callTool(name, input) });
     res.json({ ok: true });
   }));
   app.use((_req, res) => res.status(404).json({ ok: false, error: "not found" }));
@@ -62115,9 +61574,9 @@ function skillSelector(value) {
 }
 function revealLocalFile(filePath, isDirectory) {
   const command = process.platform === "darwin" ? "open" : process.platform === "win32" ? "explorer.exe" : "xdg-open";
-  const args = process.platform === "darwin" ? ["-R", filePath] : process.platform === "win32" ? [isDirectory ? filePath : `/select,${filePath}`] : [isDirectory ? filePath : path9.dirname(filePath)];
+  const args = process.platform === "darwin" ? ["-R", filePath] : process.platform === "win32" ? [isDirectory ? filePath : `/select,${filePath}`] : [isDirectory ? filePath : path10.dirname(filePath)];
   return new Promise((resolve, reject) => {
-    const child = spawn4(command, args, { detached: true, stdio: "ignore" });
+    const child = spawn5(command, args, { detached: true, stdio: "ignore" });
     child.once("spawn", () => {
       child.unref();
       resolve();
@@ -62143,12 +61602,19 @@ function setCors(req, res, url, config2) {
   res.setHeader("Vary", "Origin");
   return config2.origins.includes(origin);
 }
-var CLAUDE_MODELS = [
-  { id: "default", model: "default", displayName: "\u9ED8\u8BA4\u6A21\u578B", defaultReasoningEffort: "medium", supportedReasoningEfforts: [{ reasoningEffort: "low" }, { reasoningEffort: "medium" }, { reasoningEffort: "high" }], isDefault: true },
-  { id: "sonnet", model: "sonnet", displayName: "Claude Sonnet", defaultReasoningEffort: "medium", supportedReasoningEfforts: [{ reasoningEffort: "low" }, { reasoningEffort: "medium" }, { reasoningEffort: "high" }], isDefault: false },
-  { id: "opus", model: "opus", displayName: "Claude Opus", defaultReasoningEffort: "high", supportedReasoningEfforts: [{ reasoningEffort: "medium" }, { reasoningEffort: "high" }], isDefault: false },
-  { id: "haiku", model: "haiku", displayName: "Claude Haiku", defaultReasoningEffort: "low", supportedReasoningEfforts: [{ reasoningEffort: "low" }, { reasoningEffort: "medium" }], isDefault: false }
-];
+async function claudeModels() {
+  const levels = await listClaudeEffortLevels();
+  const options2 = effortOptions(levels);
+  const entry = (id, displayName, preferred, isDefault) => ({
+    id,
+    model: id,
+    displayName,
+    defaultReasoningEffort: defaultEffort(levels, preferred),
+    supportedReasoningEfforts: options2,
+    isDefault
+  });
+  return [entry("default", "\u9ED8\u8BA4\u6A21\u578B", "medium", true), entry("sonnet", "Claude Sonnet", "medium", false), entry("opus", "Claude Opus", "high", false), entry("haiku", "Claude Haiku", "low", false)];
+}
 function bridgeRuntime(runtime) {
   return runtime === "claude" || runtime === "galley";
 }
@@ -62366,10 +61832,10 @@ function assignProp(target, prop, value) {
     configurable: true
   });
 }
-function getElementAtPath(obj, path10) {
-  if (!path10)
+function getElementAtPath(obj, path11) {
+  if (!path11)
     return obj;
-  return path10.reduce((acc, key) => acc?.[key], obj);
+  return path11.reduce((acc, key) => acc?.[key], obj);
 }
 function promiseAllObject(promisesObj) {
   const keys = Object.keys(promisesObj);
@@ -62689,11 +62155,11 @@ function aborted(x, startIndex = 0) {
   }
   return false;
 }
-function prefixIssues(path10, issues) {
+function prefixIssues(path11, issues) {
   return issues.map((iss) => {
     var _a;
     (_a = iss).path ?? (_a.path = []);
-    iss.path.unshift(path10);
+    iss.path.unshift(path11);
     return iss;
   });
 }
@@ -66104,32 +65570,16 @@ function normalizeObjectSchema(schema) {
   }
   return void 0;
 }
-function getDotPath(path10) {
-  if (path10.length === 0) {
-    return "object root";
-  }
-  return path10.reduce((acc, seg, index) => {
-    if (index === 0) {
-      return String(seg);
-    }
-    if (typeof seg === "number") {
-      return `${acc}[${seg}]`;
-    }
-    return `${acc}.${seg}`;
-  }, "");
-}
 function getParseErrorMessage(error2) {
   if (error2 && typeof error2 === "object") {
-    if ("issues" in error2 && Array.isArray(error2.issues) && error2.issues.length > 0) {
-      return error2.issues.map((i) => {
-        if (!i.path?.length) {
-          return i.message;
-        }
-        return `${i.message} at ${getDotPath(i.path)}`;
-      }).join("\n");
-    }
     if ("message" in error2 && typeof error2.message === "string") {
       return error2.message;
+    }
+    if ("issues" in error2 && Array.isArray(error2.issues) && error2.issues.length > 0) {
+      const firstIssue = error2.issues[0];
+      if (firstIssue && typeof firstIssue === "object" && "message" in firstIssue) {
+        return String(firstIssue.message);
+      }
     }
     try {
       return JSON.stringify(error2);
@@ -69778,9 +69228,6 @@ var Protocol = class {
       this.setRequestHandler(GetTaskPayloadRequestSchema, async (request, extra) => {
         const handleTaskResult = async () => {
           const taskId = request.params.taskId;
-          if (!await this._taskStore.getTask(taskId, extra.sessionId)) {
-            throw new McpError(ErrorCode.InvalidParams, `Task not found: ${taskId}`);
-          }
           if (this._taskMessageQueue) {
             let queuedMessage;
             while (queuedMessage = await this._taskMessageQueue.dequeue(taskId, extra.sessionId)) {
@@ -69811,12 +69258,12 @@ var Protocol = class {
             throw new McpError(ErrorCode.InvalidParams, `Task not found: ${taskId}`);
           }
           if (!isTerminal(task.status)) {
-            await this._waitForTaskUpdate(taskId, extra.signal, extra.sessionId);
+            await this._waitForTaskUpdate(taskId, extra.signal);
             return await handleTaskResult();
           }
           if (isTerminal(task.status)) {
             const result = await this._taskStore.getTaskResult(taskId, extra.sessionId);
-            this._clearTaskQueue(taskId, extra.sessionId);
+            this._clearTaskQueue(taskId);
             return {
               ...result,
               _meta: {
@@ -69853,7 +69300,7 @@ var Protocol = class {
             throw new McpError(ErrorCode.InvalidParams, `Cannot cancel task in terminal status: ${task.status}`);
           }
           await this._taskStore.updateTaskStatus(request.params.taskId, "cancelled", "Client cancelled task execution.", extra.sessionId);
-          this._clearTaskQueue(request.params.taskId, extra.sessionId);
+          this._clearTaskQueue(request.params.taskId);
           const cancelledTask = await this._taskStore.getTask(request.params.taskId, extra.sessionId);
           if (!cancelledTask) {
             throw new McpError(ErrorCode.InvalidParams, `Task not found after cancellation: ${request.params.taskId}`);
@@ -69981,19 +69428,6 @@ var Protocol = class {
     const handler = this._requestHandlers.get(request.method) ?? this.fallbackRequestHandler;
     const capturedTransport = this._transport;
     const relatedTaskId = request.params?._meta?.[RELATED_TASK_META_KEY]?.taskId;
-    const sessionId = capturedTransport?.sessionId;
-    const store = this._taskStore;
-    let relatedTaskFound = true;
-    let relatedTaskLookup;
-    if (relatedTaskId && store && this._taskMessageQueue && sessionId !== void 0) {
-      relatedTaskFound = false;
-      relatedTaskLookup = (async () => {
-        if (!await store.getTask(relatedTaskId, sessionId)) {
-          throw new McpError(ErrorCode.InvalidParams, `Task not found: ${relatedTaskId}`);
-        }
-        relatedTaskFound = true;
-      })();
-    }
     if (handler === void 0) {
       const errorResponse = {
         jsonrpc: "2.0",
@@ -70003,10 +69437,7 @@ var Protocol = class {
           message: "Method not found"
         }
       };
-      if (relatedTaskId && relatedTaskLookup) {
-        const queuedError = { type: "error", message: errorResponse, timestamp: Date.now() };
-        relatedTaskLookup.then(() => this._enqueueTaskMessage(relatedTaskId, queuedError, sessionId), () => capturedTransport?.send(errorResponse)).catch((error2) => this._onerror(new Error(`Failed to send an error response: ${error2}`)));
-      } else if (relatedTaskId && this._taskMessageQueue) {
+      if (relatedTaskId && this._taskMessageQueue) {
         this._enqueueTaskMessage(relatedTaskId, {
           type: "error",
           message: errorResponse,
@@ -70057,10 +69488,7 @@ var Protocol = class {
       closeSSEStream: extra?.closeSSEStream,
       closeStandaloneSSEStream: extra?.closeStandaloneSSEStream
     };
-    (relatedTaskLookup ?? Promise.resolve()).then(() => {
-      if (relatedTaskLookup && abortController.signal.aborted) {
-        throw new McpError(ErrorCode.ConnectionClosed, "Request was cancelled");
-      }
+    Promise.resolve().then(() => {
       if (taskCreationParams) {
         this.assertTaskHandlerCapability(request.method);
       }
@@ -70095,7 +69523,7 @@ var Protocol = class {
           ...error2["data"] !== void 0 && { data: error2["data"] }
         }
       };
-      if (relatedTaskId && this._taskMessageQueue && relatedTaskFound) {
+      if (relatedTaskId && this._taskMessageQueue) {
         await this._enqueueTaskMessage(relatedTaskId, {
           type: "error",
           message: errorResponse,
@@ -70575,7 +70003,7 @@ var Protocol = class {
       throw new Error("Cannot enqueue task message: taskStore and taskMessageQueue are not configured");
     }
     const maxQueueSize = this._options?.maxTaskQueueSize;
-    await this._taskMessageQueue.enqueue(taskId, message, sessionId ?? this._transport?.sessionId, maxQueueSize);
+    await this._taskMessageQueue.enqueue(taskId, message, sessionId, maxQueueSize);
   }
   /**
    * Clears the message queue for a task and rejects any pending request resolvers.
@@ -70604,13 +70032,12 @@ var Protocol = class {
    * Uses polling to check for updates at the task's configured poll interval.
    * @param taskId The task ID to wait for
    * @param signal Abort signal to cancel the wait
-   * @param sessionId Session of the request that waits, passed to the task store
    * @returns Promise that resolves when an update occurs or rejects if aborted
    */
-  async _waitForTaskUpdate(taskId, signal, sessionId) {
+  async _waitForTaskUpdate(taskId, signal) {
     let interval = this._options?.defaultTaskPollInterval ?? 1e3;
     try {
-      const task = await this._taskStore?.getTask(taskId, sessionId);
+      const task = await this._taskStore?.getTask(taskId);
       if (task?.pollInterval) {
         interval = task.pollInterval;
       }
@@ -70716,7 +70143,7 @@ function mergeCapabilities(base, additional) {
 
 // ../canvas-agent/node_modules/@modelcontextprotocol/sdk/dist/esm/validation/ajv-provider.js
 var import_ajv = __toESM(require_ajv(), 1);
-var import_ajv_formats = __toESM(require_dist8(), 1);
+var import_ajv_formats = __toESM(require_dist4(), 1);
 function createDefaultAjvInstance() {
   const ajv = new import_ajv.default({
     strict: false,
@@ -71096,7 +70523,16 @@ var Server = class extends Protocol {
     if (!methodSchema) {
       throw new Error("Schema is missing a method literal");
     }
-    const methodValue = getLiteralValue(methodSchema);
+    let methodValue;
+    if (isZ4Schema(methodSchema)) {
+      const v4Schema = methodSchema;
+      const v4Def = v4Schema._zod?.def;
+      methodValue = v4Def?.value ?? v4Schema.value;
+    } else {
+      const v3Schema = methodSchema;
+      const legacyDef = v3Schema._def;
+      methodValue = legacyDef?.value ?? v3Schema.value;
+    }
     if (typeof methodValue !== "string") {
       throw new Error("Schema method literal must be a string");
     }
@@ -71489,42 +70925,6 @@ var ExperimentalMcpServerTasks = class {
 };
 
 // ../canvas-agent/node_modules/@modelcontextprotocol/sdk/dist/esm/server/mcp.js
-function toolInputElementCount(value, max) {
-  let count = 0;
-  const stack = [value];
-  while (stack.length > 0) {
-    const node = stack.pop();
-    if (node === null || typeof node !== "object")
-      continue;
-    if (Array.isArray(node)) {
-      for (const child of node) {
-        if (++count > max)
-          return count;
-        if (child !== null && typeof child === "object")
-          stack.push(child);
-      }
-    } else {
-      for (const key in node) {
-        if (!Object.prototype.hasOwnProperty.call(node, key))
-          continue;
-        if (++count > max)
-          return count;
-        const child = node[key];
-        if (child !== null && typeof child === "object")
-          stack.push(child);
-      }
-    }
-  }
-  return count;
-}
-function resolveMaxToolInputElements(value) {
-  if (value === void 0 || value === Infinity)
-    return void 0;
-  if (typeof value !== "number" || Number.isNaN(value) || value < 1) {
-    throw new RangeError(`maxToolInputElements must be a number of at least 1, or Infinity, got ${String(value)}`);
-  }
-  return value;
-}
 var McpServer = class {
   constructor(serverInfo, options2) {
     this._registeredResources = {};
@@ -71536,7 +70936,6 @@ var McpServer = class {
     this._resourceHandlersInitialized = false;
     this._promptHandlersInitialized = false;
     this.server = new Server(serverInfo, options2);
-    this._maxToolInputElements = resolveMaxToolInputElements(options2?.maxToolInputElements);
   }
   /**
    * Access experimental features.
@@ -71667,15 +71066,12 @@ var McpServer = class {
    * Validates tool input arguments against the tool's input schema.
    */
   async validateToolInput(tool, args, toolName2) {
-    if (this._maxToolInputElements !== void 0 && toolInputElementCount(args, this._maxToolInputElements) > this._maxToolInputElements) {
-      throw new McpError(ErrorCode.InvalidParams, `Invalid arguments for tool ${toolName2}: arguments contain more than the maximum of ${this._maxToolInputElements} elements`);
-    }
     if (!tool.inputSchema) {
       return void 0;
     }
     const inputObj = normalizeObjectSchema(tool.inputSchema);
     const schemaToParse = inputObj ?? tool.inputSchema;
-    const parseResult = await safeParseAsync2(schemaToParse, args ?? {});
+    const parseResult = await safeParseAsync2(schemaToParse, args);
     if (!parseResult.success) {
       const error2 = "error" in parseResult ? parseResult.error : "Unknown error";
       const errorMessage2 = getParseErrorMessage(error2);
@@ -71913,7 +71309,7 @@ var McpServer = class {
       }
       if (prompt.argsSchema) {
         const argsObj = normalizeObjectSchema(prompt.argsSchema);
-        const parseResult = await safeParseAsync2(argsObj, request.params.arguments ?? {});
+        const parseResult = await safeParseAsync2(argsObj, request.params.arguments);
         if (!parseResult.success) {
           const error2 = "error" in parseResult ? parseResult.error : "Unknown error";
           const errorMessage2 = getParseErrorMessage(error2);
@@ -72324,17 +71720,8 @@ var EMPTY_COMPLETION_RESULT = {
 import process2 from "node:process";
 
 // ../canvas-agent/node_modules/@modelcontextprotocol/sdk/dist/esm/shared/stdio.js
-var STDIO_DEFAULT_MAX_BUFFER_SIZE = 10 * 1024 * 1024;
 var ReadBuffer = class {
-  constructor(options2) {
-    this._maxBufferSize = options2?.maxBufferSize ?? STDIO_DEFAULT_MAX_BUFFER_SIZE;
-  }
   append(chunk) {
-    const newSize = (this._buffer?.length ?? 0) + chunk.length;
-    if (newSize > this._maxBufferSize) {
-      this.clear();
-      throw new Error(`ReadBuffer exceeded maximum size of ${this._maxBufferSize} bytes`);
-    }
     this._buffer = this._buffer ? Buffer.concat([this._buffer, chunk]) : chunk;
   }
   readMessage() {
@@ -72362,24 +71749,18 @@ function serializeMessage(message) {
 
 // ../canvas-agent/node_modules/@modelcontextprotocol/sdk/dist/esm/server/stdio.js
 var StdioServerTransport = class {
-  constructor(_stdin = process2.stdin, _stdout = process2.stdout, options2) {
+  constructor(_stdin = process2.stdin, _stdout = process2.stdout) {
     this._stdin = _stdin;
     this._stdout = _stdout;
+    this._readBuffer = new ReadBuffer();
     this._started = false;
     this._ondata = (chunk) => {
-      try {
-        this._readBuffer.append(chunk);
-        this.processReadBuffer();
-      } catch (error2) {
-        this.onerror?.(error2);
-        this.close().catch(() => {
-        });
-      }
+      this._readBuffer.append(chunk);
+      this.processReadBuffer();
     };
     this._onerror = (error2) => {
       this.onerror?.(error2);
     };
-    this._readBuffer = new ReadBuffer({ maxBufferSize: options2?.maxBufferSize });
   }
   /**
    * Starts listening for messages on stdin.
