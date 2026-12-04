@@ -1,5 +1,13 @@
 # CHANGELOG
 
+## v0.28.5 - 2026-12-04
+
+### Agent 下发的画布操作被整批拒绝
++ [修复] 让 Agent「在画布上加一个文本框」，它回答得像模像样，画布上一个节点都没多出来。根因是 `canvas_apply_ops` 的 `op.type` 走 zod `discriminatedUnion`，只认下划线小写 `add_node`；模型常写成驼峰 `addNode`、全大写 `ADD_NODE` 或连字符 `add-node`，语义毫无歧义，但校验时**整批**失败——一批里一条写法不对，其余正确操作一起被丢。错误还包在 `invalid_union_discriminator` 里，界面只显示「操作失败」。
++ [修复] 现在先归一化类型再进严格枚举：`schemas.ts` 新增 `canvasOpTypes` / `canvasOpTypeAliases` / `normalizeCanvasOpType()`，`canvasOpSchema` 由裸 `discriminatedUnion` 改为 `z.preprocess(normalizeCanvasOpType, canvasOpUnion)`；`ops-protocol.ts` 的 `normalizeCanvasOps` 在「精确匹配」之后、「MCP 工具名展开」之前插入别名归一化分支（顺序关键，否则 `addNode` 会先被当 MCP 工具名查表抛错）。
++ [保留] 认不出的类型仍然报错：`bogus_op`、裸 `add`、空串、`addnodex` 全部拒绝，不猜、不乱执行。归一化只处理写法差异，语义不成立的操作（如缺 `nodeType`）仍按原规则报错。
++ [验证] 协议级 14/14：独立 agent 实例注册画布后，4 种写法全部 200 并被归一为 `add_node` 下发，4 个反例全部在 schema 层拒绝且未转发，每次调用恰好转发一次。真实 UI 10/10：装好的应用内新建画布连上 agent，发 `addNode` 与 `add-node`，节点数 0→2，标记文本在画布 DOM 中可读，验证后删净回 0。
+
 ## v0.28.4 - 2026-12-02
 
 ### Agent 干活：生成没反应 / 读不到画布 / 画布操作被静默丢弃
