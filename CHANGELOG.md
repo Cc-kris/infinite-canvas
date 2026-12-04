@@ -1,5 +1,21 @@
 # CHANGELOG
 
+## v0.28.4 - 2026-12-02
+
+### Agent 干活：生成没反应 / 读不到画布 / 画布操作被静默丢弃
++ [修复] Agent 点了生成却什么都没发生：`run_generation` 走到 `handleGenerateNode` 时，缺 API Key / 节点不存在 / 提示词为空都只是静默 `return`，Agent 和用户都以为画布在跑。现在生成前有一段共用校验 `checkGenerationReady`（界面按钮、Agent 走同一套判断），失败原因以异常抛回 Agent（画布操作整批拒绝并回传原因），界面同时弹 toast、配置问题还会顺手拉起渠道面板。
++ [修复] 接 Galley / Claude 后 Agent 读不到画布：这两个运行时没有画布 MCP 工具，只能靠 prompt 里塞快照，而 `runGalleyTurn` 之前完全没拿到画布。现在 `/agent/galley/turn` 把 `session.canvasStateSummary()`（压缩后的画布标题与节点 id/类型/提示词）注入任务文本，Agent 才知道往哪个 nodeId 写；没有连接画布时会明确写「当前没有已连接画布」。
++ [修复] Agent 输出的画布操作被画布静默拒绝：协议里教的 `add_text_nodes` / `create_generation_flow` 是 MCP 工具名，不是 `canvas_apply_ops` 的原子操作，`zod` 一校验就整批丢弃。现在协议改为按 `canvasOpSchema` 的 8 种原子操作描述（`src/agent/ops-protocol.ts`），旧工具名仍兼容——先经 `buildCanvasToolRequest` 归一化成原子操作再下发；未知类型直接报错，画布拒绝时回答里追加「画布操作未执行：…」，不再让用户以为改成功了。
++ [验证] 新增 `ops-protocol.test.ts`（别名展开、未知类型抛错、快照文案）与 session 集成用例（桥接读到画布摘要、旧工具名可写画布），并用假 `galley` CLI 跑了一轮端到端：任务文本带画布标题与 `text-1`，回答里的旧别名 ops 展开成 7 条原子操作（`add_node`×4、`connect_nodes`×2、`select_nodes`）。canvas-agent `npm test` 146 条全绿、`tsc` 构建通过；web `tsc --noEmit` 与 `vite build` 通过。
+
+### 运行时切换：连上 Galley 一直转圈 / 思考强度只有一个「中」
+
++ [修复] 连上 Galley / Claude 后连接面板一直停在「初始化」、提问没人接：换运行时分支持只重置了状态，没把新运行时的会话 id 激活，网页端拿到的仍是上一个运行时的 `threadId`。现在切到 bridge 运行时显式 `session.activateConversation(next)`；切回 Codex 按需求不恢复旧对话，清空并准备一条全新草稿线程（`emptyThread` + `draftThread`）。
++ [修复] 思考强度只剩一个「中」：Galley 的模型列表里 `supportedReasoningEfforts` 恒为 `[]`，Claude 又硬编码 `low/medium/high`。现在 Galley 按 GA 会话层真实档位返回 `minimal/low/medium/high/xhigh`（`GALLEY_EFFORT_LEVELS`，不含 GA 不认识的 `max`），Claude 用非法值探针让 CLI 自己吐出合法枚举（`low/medium/high/xhigh/max`，失败退回兜底，缓存 10 分钟）。
++ [修复] 选了思考强度后端没反应：`effort` 之前没有从 HTTP 透传到任何运行时。现在 `/agent/turn` 取值后交 `runClaudeTurn`（拼 `--effort`，只发 CLI 认的档位）与 `runGalleyTurn`（下发 `/session.reasoning_effort=<level>`，同档位只在变化时发一次）。实测 runner 回 `✅ session.reasoning_effort = 'high'`、退出原因 `SLASH_COMMAND_COMPLETED`，档位确实写进后端且不产生模型轮次。
++ [新增] `canvas-agent/src/agent/efforts.ts` + 单元测试：档位顺序/收窄/默认值统一在这里，含「Galley 档位集合不含 max」断言。`npm test` 140 条全绿，`tsc` 构建通过。
++ [修复] 切到 Galley 后界面仍显示「Codex 已连接」：顶栏徽标、面板活动文案、等权限、全权限说明、找不到 Agent、生成图片失败、Skill 说明、助手气泡标题全部把 Codex 写死在 i18n 里，且徽标只在打开过面板时才解析运行时。现在 `canvas.agent*`/`agent.runtime.*` 改成 `{{agent}}` 插值，`agent-runtime-mode.ts` 增加可订阅的运行时状态（`lastResolved` 跨重置保留，避免重连闪一下 Codex），新增 `use-agent-runtime-mode.ts`（`useAgentRuntimeMode/useAgentRuntimeLabel/useAgentRuntimeSync`）；顶栏连上即解析一次运行时，切换后界面立刻重绘。web `tsc --noEmit` + `vite build` 通过。
+
 ## v0.28.3 - 2026-10-29
 
 + [修复] mac 上「渠道配置与生图记录重启后全没了」：数据没被删，是界面 origin 漂了。旧版在 `127.0.0.1:23211` 被占时静默把界面挪到 23212，而渠道在 `localStorage`、画布/记录/资产在 `IndexedDB`，都按 origin 隔离，新 origin 下自然是空库。现在渲染端口钉死 23211，被占则弹窗说明并给出「重试 / 打开数据目录 / 退出」，不再换号；`resolveRendererUrl()` 只解析一次，Dock 重开窗口复用同一地址。
